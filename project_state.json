@@ -1,0 +1,103 @@
+{
+  "project": "FinSight",
+  "workspace": ".",
+  "current_status": "P7_COMPLETE",
+  "milestones": {
+    "P2": {
+      "state": "COMPLETE",
+      "evidence": [
+        "12 companies in PostgreSQL",
+        "168 financial periods",
+        "1,151 financial facts",
+        "0 duplicate company-period-metric keys",
+        "0 Q4 flow rows"
+      ]
+    },
+    "P3": {
+      "state": "COMPLETE",
+      "evidence": [
+        "Live SQL analytics views exist in PostgreSQL",
+        "Revenue, operating income, net income, growth, variance, and annual trend views are present"
+      ]
+    },
+    "P4": {
+      "state": "COMPLETE",
+      "evidence": [
+        "10 P4 analytical CSV outputs remain validated against live P3 data"
+      ]
+    },
+    "P5": {
+      "state": "COMPLETE / PASS",
+      "evidence": [
+        "33 PASS",
+        "11 EXPECTED SPARSITY",
+        "0 WARNING",
+        "0 FAILURE",
+        "Focused P5 tests: 5 passed",
+        "Complete live P5 audit rerun after P6: passed"
+      ]
+    },
+    "P6": {
+      "state": "COMPLETE",
+      "evidence": [
+        "Descriptive P6 analysis uses existing P4 CSVs and actual period_end ordering",
+        "All 12 candidate companies retained; observation window 2023-01-01 through 2026-06-30",
+        "Generated 159 trajectories, 1272 metric-period comparison rows, 159 profitability rows, and 8 cross-company summaries",
+        "681 in-window flow values exactly match P4 source observations",
+        "Unique output keys, missing values preserved, and no Q4 flow values synthesized",
+        "Focused tests: 4 passed; full suite: 34 passed with 12 Pandas warnings",
+        "Documentation complete in docs/AI_ERA_ANALYSIS.md"
+      ]
+    },
+    "P7": {
+      "state": "COMPLETE",
+      "evidence": [
+        "P7 UI/UX redesign presents verified P2-P6 analytics artifacts in nine product pages",
+        "Fixed sidebar, centered grid, compact top bar, page-local filters, aligned KPI cards, and framed charts implemented",
+        "All nine page destinations render; focused dashboard tests: 13 passed; syntax/import checks passed",
+        "P6 CSV hashes match pre-redesign values; P2-P6 source logic and artifacts remain unchanged",
+        "Budget-versus-actual data is unavailable; historical SEC actual variances are explicitly not labeled as budgets"
+      ]
+    }
+  },
+  "current_blocker": null,
+  "investigation_status": {
+    "status": "RESOLVED AND VERIFIED",
+    "root_cause": "Historical P5 validator incorrectly treated fiscal_year as a universal chronology index for NVIDIA",
+    "decision": "P5 and P6 use actual period_end ordering; raw SEC labels and normalized facts remain unchanged",
+    "database_changed": false,
+    "p2_p3_p4_changed_for_p6": false,
+    "p6_started": true,
+    "p6_completed": true,
+    "ai_causation_claimed": false
+  },
+  "p6": {
+    "observation_start": "2023-01-01",
+    "observation_end": "2026-06-30",
+    "chronology_key": "period_end",
+    "input_files": [
+      "data/analytics/company_kpi_observations.csv",
+      "data/analytics/company_period_kpis.csv"
+    ],
+    "output_files": [
+      "data/analytics/ai_era_company_trajectories.csv",
+      "data/analytics/ai_era_growth_analysis.csv",
+      "data/analytics/ai_era_profitability_analysis.csv",
+      "data/analytics/ai_era_cross_company_summary.csv"
+    ],
+    "database_changed": false,
+    "causal_inference": false
+  },
+  "next_safe_action": "P7 Dashboard is COMPLETE and validated; keep P2-P7 frozen unless a new milestone is explicitly authorized",
+  "do_not_continue": [
+    "Do not alter P2/P3/P4 data or PostgreSQL for P6",
+    "Do not synthesize Q4 flow values or fill missing observations",
+    "Do not use fiscal_year as a universal chronology key",
+    "Do not claim that AI caused observed financial outcomes",
+    "Do not start forecasting, anomaly detection, or other new milestones without explicit authorization"
+  ],
+  "security": {
+    "credentials_recorded": false,
+    "env_contents_recorded": false
+  }
+}

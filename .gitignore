@@ -1,0 +1,36 @@
+# Local credentials. Commit only the placeholder template.
+.env
+.env.*
+!.env.example
+*.env
+
+# Raw SEC datasets and generated project data.
+/data/
+/20??q[1-4]/
+
+# Python caches and local environments.
+__pycache__/
+**/__pycache__/
+.pytest_cache/
+**/.pytest_cache/
+*.py[cod]
+.venv/
+venv/
+env/
+
+# Local databases, exports, and temporary files.
+*.db
+*.sqlite
+*.sqlite3
+*.dump
+*.bak
+*.tmp
+*.temp
+*.log
+
+# Editor and operating-system files.
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
