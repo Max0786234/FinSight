@@ -17,8 +17,10 @@ The project is built for financial analysis and engineering demonstration. It is
 - Descriptive post-2023 financial changes and cross-company summaries
 - Source-data coverage and P5 data-quality findings
 - SEC fact provenance, including tag, accession, unit, taxonomy version, and calculation method
+- Free cash flow, FCF margin, R&D and CapEx intensity, liabilities-to-assets and cash-to-liabilities ratios
+- The full lineage of any number: its SEC filings, the calculation rule and a live recomputation
 
-The dashboard includes Home, Company Analysis, Financial Performance, Cash Flow, AI-Era Analysis, Data Explorer, Data Quality, Methodology, and About FinSight. It offers page-local company/date filters and persistent light/dark themes. The Budget vs Actual area does not contain budget data: it identifies the gap and can display historical SEC actual-to-actual comparisons only.
+The dashboard includes Home, Company Analysis, Financial Performance, Cash Flow, AI-Era Analysis, Data Explorer, Fact Provenance, Data Quality, Methodology, and About FinSight, with page-local company/date filters and light/dark themes. A read-only FastAPI exposes the same data and provenance to programs. There is no budget dataset; the period-variance section compares SEC actuals with earlier SEC actuals only.
 
 ## Data coverage
 
@@ -47,33 +49,40 @@ Results below summarize the current P6 trajectory artifact using each company’
 - Operating margin increased for 9 of 12 companies; Intel, Qualcomm, and Tesla decreased.
 - Net margin increased for 10 of 12 companies; Intel and Tesla decreased.
 - The P6 revenue endpoint median is 40.5890%. Its pooled QoQ and YoY revenue comparison medians are 3.9051% and 12.5195%, respectively. Endpoint medians use one beginning-to-end observation per company; QoQ/YoY medians pool available company-period rows equally.
-- The verified P5 audit reports 33 PASS, 11 EXPECTED SPARSITY, 0 WARNING, and 0 FAILURE.
+- The P5 data-quality audit reports 38 PASS, 11 EXPECTED SPARSITY, 0 WARNING, 0 FAILURE: every stored source fact reconciles to the raw SEC NUM file, every P4 export matches the SQL views, and every ratio matches an independent recomputation.
 
 Observed change during the post-2023 AI expansion period does not establish that AI caused revenue or margin changes. FinSight has no company-level AI adoption measure, matched control group, causal identification, or controls for macroeconomic conditions, acquisitions, prices, product mix, or accounting changes.
 
 ## Architecture
 
 ```text
-SEC XBRL filing datasets
-		-> extraction and controlled concept mapping
-		-> standardized quarterly facts
-		-> PostgreSQL tables and SQL analytics
-		-> Python KPI and descriptive analysis
-		-> data-quality validation
-		-> Streamlit dashboard
+SEC Financial Statement Data Sets (sub/num/pre/tag)
+  -> build    P2 normalization: one fact per company/period/metric, with provenance
+  -> load     accounting contract, then a converging PostgreSQL load (with a mass-delete guard)
+  -> views    P3 SQL analytics (margins, growth, variance, trends, ratios), Alembic-managed
+  -> kpis     P4 deterministic CSV exports
+  -> quality  P5 independent audit (raw NUM reconciliation, chronology, recomputation)
+  -> ai_era   P6 descriptive analysis
+  => Streamlit dashboard (reads artifacts)   => FastAPI (reads PostgreSQL, GET only)
 ```
 
-The dashboard is a presentation layer over existing P4/P6 CSVs and P5 reports. It does not connect to PostgreSQL, recalculate P2–P6 measures, fill missing values, or synthesize Q4 flow values. Period chronology uses actual `period_end`; reported fiscal-year labels are not treated as a universal time index.
+`python -m finsight.pipeline` runs every stage and writes `data/runs/<run_id>/manifest.json`
+(stage status, timings, row counts, output hashes, input fingerprint, git commit). Chronology uses
+actual `period_end`; SEC fiscal-year labels are kept as reported but never used as a time index.
+Details: [docs/TECHNICAL_DESIGN.md](docs/TECHNICAL_DESIGN.md), [docs/DATABASE_DESIGN.md](docs/DATABASE_DESIGN.md),
+[docs/API_DOCUMENTATION.md](docs/API_DOCUMENTATION.md), [docs/METHODOLOGY.md](docs/METHODOLOGY.md),
+[docs/DATA_QUALITY_VALIDATION.md](docs/DATA_QUALITY_VALIDATION.md).
 
 ## Technology
 
-Python, Pandas, NumPy, PostgreSQL, SQLAlchemy, PostgreSQL/SQLite drivers, Streamlit, Plotly, pytest, and public SEC XBRL data.
+Python 3.12+, pandas/pyarrow, PostgreSQL 16, SQLAlchemy Core, Alembic, FastAPI, Streamlit, Plotly,
+pytest, ruff, GitHub Actions, Docker Compose, and public SEC XBRL data.
 
 ## Data source and setup
 
 FinSight uses the SEC’s public [Financial Statement Data Sets](https://www.sec.gov/data-research/sec-markets-data/financial-statement-data-sets). The SEC page provides quarterly ZIP files and documentation for the `SUB`, `NUM`, `TAG`, and `PRE` tables. These are as-filed, XBRL-derived datasets; review SEC filings for authoritative context.
 
-This repository intentionally excludes `data/` and raw quarterly SEC files because they are large generated/source datasets. There is no automated SEC downloader in this project. Download the required quarters from the SEC page, extract each quarter into the project root, and preserve the SEC filenames. The current local source layout is:
+The raw quarterly SEC files (about 8 GB) are not in the repository. The generated outputs the dashboard reads (`data/processed`, `data/analytics`, `data/quality`, about 1.6 MB) are committed, so the dashboard runs from a fresh clone without SEC files or a database. To rebuild them, there is no automated SEC downloader in this project: Download the required quarters from the SEC page, extract each quarter into one folder (the project root by default, or any folder named by `FINSIGHT_SEC_ROOT`), and preserve the SEC filenames. The expected layout is:
 
 ```text
 2023q1/ ... 2023q4/
@@ -87,69 +96,85 @@ This repository intentionally excludes `data/` and raw quarterly SEC files becau
 	tag.txt
 ```
 
-The expected generated local directories are:
+Generated outputs:
 
 ```text
 data/
-├── processed/   # normalized company and financial-fact exports
-├── analytics/   # P4 and P6 CSV outputs used by the dashboard
-├── quality/     # P5 audit reports
-└── profiling/   # data profiling outputs
+├── processed/   # normalized company and financial-fact exports (committed)
+├── analytics/   # P4 and P6 CSV outputs used by the dashboard (committed)
+├── quality/     # P5 audit reports (committed)
+└── runs/        # one manifest.json per pipeline run (local only)
 ```
 
-These directories and files are created by the corresponding project commands; do not create synthetic replacement data. The dashboard requires the generated analytics and quality artifacts to exist before it can render.
+These files are produced by the pipeline from the SEC source; they are never hand-edited or synthetic.
 
 ## Installation
 
 ```powershell
 git clone https://github.com/Max0786234/FinSight.git
 cd FinSight
-python -m venv .venv
-.venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
+py -3.12 -m venv .venv                 # macOS/Linux: python3.12 -m venv .venv
+.venv\Scripts\Activate.ps1             # macOS/Linux: source .venv/bin/activate
+python -m pip install -r requirements-dev.txt -e .
+streamlit run app.py                   # dashboard from the committed artifacts, no database needed
+copy .env.example .env                 # only for the pipeline/API: fill in the database settings
 ```
 
-On macOS/Linux, activate with `source .venv/bin/activate`.
-
-## PostgreSQL configuration
-
-PostgreSQL is the relational foundation for normalized facts and P3 SQL views. To rebuild database-backed P3/P4/P5 outputs, install/configure a local PostgreSQL instance and copy `.env.example` to `.env`. Set local values for `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, and `DB_PASSWORD`; keep `.env` private. The template contains placeholders only. `DATA_ROOT` and `RAW_DATA_DIR` can be used to point ingestion at local SEC data.
-
-The dashboard itself reads existing files and does not require a live PostgreSQL connection. Recreating the verified dashboard inputs does require the SEC source folders and the pipeline steps below.
+Configuration is environment-driven (see `.env.example`): `FINSIGHT_DATABASE_URL` (or the `DB_*`
+parts), `FINSIGHT_SEC_ROOT` (folder holding `2023q1/` …), `FINSIGHT_DATA_DIR`, and the company
+universe in `config/companies.toml`. `.env` is git-ignored; never commit credentials.
 
 ## Running FinSight
 
-With the required local data/artifacts available:
-
 ```powershell
-# Build normalized CSVs only; does not connect to PostgreSQL
-python -m finsight.p2 --build-only
-
-# Apply SQL analytics views (requires PostgreSQL and .env)
-python -m finsight.p3_sql
-
-# Generate P4 KPI analytics (requires PostgreSQL and .env)
-python -m finsight.p4
-
-# Run the read-only P5 pipeline audit (requires PostgreSQL and .env)
-python -m finsight.p5_quality
-
-# Generate P6 descriptive outputs from existing P4 CSVs
-python -m finsight.p6
-
-# Start the interactive dashboard
-streamlit run app.py
+python -m alembic upgrade head          # create/upgrade the schema (new database)
+python -m finsight.pipeline             # build -> load -> views -> kpis -> quality -> ai_era
+python -m finsight.pipeline --stages build          # normalization only, no database needed
+python -m finsight.pipeline --from kpis             # rerun from P4
+python -m finsight.pipeline --resume <run_id>       # continue a failed run
+streamlit run app.py                    # dashboard on http://localhost:8501
+python -m finsight.api                  # API on http://127.0.0.1:8000 (docs at /docs)
 ```
 
-`python -m finsight.p2` without `--build-only` also loads the normalized facts into PostgreSQL. The dashboard entry point is `app.py`; `main.py` remains an SEC ingestion inspection utility.
+An existing database created before migrations must be stamped, not upgraded from scratch; follow
+`migrations/README`. The per-stage commands (`python -m finsight.p2` … `finsight.p6`) still work.
+
+### Streamlit Community Cloud
+
+The dashboard needs only `app.py`, `finsight/`, `requirements.txt` and the committed `data/`
+artifacts, so it deploys as is: on [share.streamlit.io](https://share.streamlit.io) choose
+**Create app**, select this repository, branch `main`, main file `app.py`, and under
+**Advanced settings** choose Python 3.12. No secrets are needed (the dashboard does not connect to
+a database). The API and pipeline are not part of the hosted app.
+
+### Docker Compose
+
+```powershell
+# .env: POSTGRES_PASSWORD=... and FINSIGHT_SEC_HOST_DIR=<folder with the SEC quarters>
+docker compose up -d db
+docker compose run --rm migrate
+docker compose run --rm pipeline
+docker compose up -d api dashboard      # http://127.0.0.1:8000/docs, http://127.0.0.1:8501
+```
 
 ## Testing
 
 ```powershell
-python -m pytest -q
+python -m pytest -q                                         # hermetic: no data, no database
+$env:FINSIGHT_TEST_DATABASE_URL = "postgresql+psycopg2://finsight:finsight@localhost:55432/finsight_test"
+docker run -d --rm --name finsight-test-pg -e POSTGRES_USER=finsight -e POSTGRES_PASSWORD=finsight `
+  -e POSTGRES_DB=finsight_test -p 127.0.0.1:55432:5432 postgres:16
+python -m pytest -q                                         # + PostgreSQL views, migrations, API, pipeline
+$env:FINSIGHT_SEC_ROOT = "<SEC folder>"
+python -m pytest -q                                         # + real SEC data
+ruff check . ; ruff format --check .
 ```
 
-Tests cover SEC parsing, fiscal-period semantics, concept mapping, normalization, database constraints, KPI outputs, P5 validation behavior, P6 descriptive analysis, and dashboard data loading/navigation/theme behavior. Tests that use SQLite do not require PostgreSQL; live pipeline commands do.
+Tests that need something missing are skipped with the reason. The PostgreSQL test database name
+must contain `test` (its schema is dropped). A synthetic SEC fixture (`tests/sec_fixtures.py`)
+covers YTD derivation, amendments, segment/comparative exclusion, competing concepts and an
+NVIDIA-shaped January fiscal year. CI (GitHub Actions) runs lint, the suite on Python 3.12 and 3.13
+with a PostgreSQL service, `pip-audit`, and a Docker build.
 
 ## Analytical limitations
 
@@ -158,26 +183,26 @@ Tests cover SEC parsing, fiscal-period semantics, concept mapping, normalization
 - Fiscal calendars differ; actual `period_end` is used for chronology while SEC fiscal labels are retained as reported.
 - P6 is descriptive. It does not measure AI adoption or estimate an AI effect, counterfactual, or statistical significance.
 - No budget or synthetic operational dataset is included, so actual budget-versus-actual analysis is unavailable.
+- Partial amendments would replace a whole fiscal period (the current data contains none).
+- The API has no authentication; it is read-only and bound to localhost in Compose.
 - The SEC datasets are as filed and carry the limitations stated on the SEC source page.
 
 ## Repository structure
 
 ```text
 FinSight/
-├── app.py
-├── finsight/              # ingestion, normalization, analytics, quality, dashboard data
-├── tests/                 # unit and dashboard tests
-├── sql/                   # P3 views and validation queries
-├── docs/                  # methodology, mappings, validation, and analysis
-├── requirements.txt
-├── .env.example
-├── README.md
-├── PROJECT_STATE.md
-├── PROJECT_CHANGELOG.md
-├── RECOVERY_CHECKLIST.md
-├── project_state.json
-├── data/                  # local generated data; intentionally not committed
-└── 2023q1/ ... 2026q2/    # local SEC source folders; intentionally not committed
+├── app.py                 # Streamlit dashboard
+├── finsight/              # pipeline, normalization, contract, database, analytics, quality, API
+├── migrations/            # Alembic revisions + frozen view SQL
+├── sql/                   # current view definitions and validation queries
+├── config/companies.toml  # company universe
+├── tests/                 # hermetic, PostgreSQL, real-data and dashboard tests
+├── docs/                  # technical design, database, API, methodology and validation notes
+├── Dockerfile, docker-compose.yml, .github/workflows/ci.yml
+├── pyproject.toml, requirements.txt, requirements-dev.txt, .env.example
+├── data/                  # generated artifacts read by the dashboard
+└── 2023q1/ ... 2026q2/    # SEC source folders; not committed
 ```
 
-Potential future extensions include richer forecasting, anomaly detection, scenario analysis, and broader verified data sources. They are not implemented in this release.
+Not implemented: Q4 flow derivation (FY − Q3 YTD), per-fact amendment handling, and a separate
+read-only database role. Forecasting and anomaly detection are out of scope.

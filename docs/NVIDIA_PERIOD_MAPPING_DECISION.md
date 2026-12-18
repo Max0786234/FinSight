@@ -2,7 +2,7 @@
 
 ## Problem
 
-The historical P5 validator flagged NVIDIA CIK 1045810 because it assumed that the order of periods could be tested by a synthetic sequence based on `fiscal_year * 4 + quarter_number`.
+An earlier version of the P5 validator flagged NVIDIA CIK 1045810 because it assumed that the order of periods could be tested by a synthetic sequence based on `fiscal_year * 4 + quarter_number`.
 
 That assumption is invalid for NVIDIA.
 
@@ -75,7 +75,7 @@ Only the chronology check for NVIDIA is affected. The stored P2 rows are consist
 ## Verified resolution and downstream impact
 
 - The P5 validator now orders each company's periods by actual `period_end` and checks increasing dates; it no longer uses the synthetic fiscal index.
-- The complete live P5 run on 2026-09-30 passed with 33 PASS, 11 EXPECTED SPARSITY, 0 WARNING, and 0 FAILURE. The focused P5 tests passed (5 tests).
+- The current P5 audit passes with 38 PASS, 11 EXPECTED SPARSITY, 0 WARNING, and 0 FAILURE.
 - No P2, PostgreSQL, raw SEC source, P3, or P4 data or logic was changed to resolve the chronology finding.
 - P6 and other temporal analyses must order periods by `period_end`, not `fiscal_year`, when analyzing NVIDIA.
 
@@ -86,6 +86,14 @@ Only the chronology check for NVIDIA is affected. The stored P2 rows are consist
 - Raw-source reconciliation passes, and P4 outputs remain reconciled against the live P3 views.
 - The P5 chronology regression verifies a non-calendar fiscal-year sequence without changing raw or normalized labels.
 
-## Recovery / boundary
+## Boundary
 
 No database change or P2 rewrite is required. Preserve the reported fiscal labels and source values; retain actual `period_end` as the temporal ordering rule. Do not reintroduce the synthetic fiscal-year index in P5 or downstream time-series analysis.
+
+## SQL views
+
+The same rule applies to the comparison views. `financial_time_series_inputs` and
+`financial_variance_inputs` order by `period_end` with day-tolerance windows (migration `0002`);
+ordering by `fiscal_year * 4 + quarter` would give NVIDIA 6 look-ahead, 3 stale and 6 missing
+instant baselines. SEC labels are still stored and displayed as reported. Synthetic tests reproduce
+NVIDIA's calendar (`tests/sec_fixtures.py`, `JANUARY_CIK`) and fail on label-ordered SQL.
