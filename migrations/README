@@ -1,0 +1,26 @@
+FinSight schema migrations (Alembic)
+====================================
+
+The database URL comes from finsight.settings (FINSIGHT_DATABASE_URL, or DB_* variables);
+alembic.ini holds no credentials. View SQL is frozen per revision in migrations/sql/ so an old
+revision always recreates exactly the views it shipped with.
+
+New database
+    python -m alembic upgrade head
+
+Existing database built before migrations (create_schema + python -m finsight.p3_sql)
+    1. Back up:                     pg_dump -Fc -f finsight_before_0002.dump <db>
+    2. Confirm it is the baseline:  python -m alembic check   -> "Target database is not up to date"
+                                    (and no table/column differences are reported)
+    3. Record the baseline:         python -m alembic stamp 0001   (writes alembic_version only)
+    4. Apply the view fix:          python -m alembic upgrade head
+       0002 only replaces two analytics views in place (same column names and types); no table
+       or row is modified. Rehearsed on a copy built the legacy way with the real 1,151 facts:
+       data untouched, and P4 outputs byte-identical to a fresh build.
+    5. Roll back if needed:         python -m alembic downgrade 0001   (restores the old views)
+
+Changing the schema
+    Edit finsight/database.py (tables) or sql/*.sql (views), then
+    python -m alembic revision --autogenerate -m "..."      (tables)
+    copy the changed view file to migrations/sql/<rev>_*.sql and execute it in the revision (views).
+    tests/test_migrations.py fails if the head snapshot and sql/*.sql drift apart.

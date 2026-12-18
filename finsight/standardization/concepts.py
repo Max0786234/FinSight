@@ -45,9 +45,7 @@ CONCEPT_RULES: dict[str, ConceptRule] = {
         ),
         10,
     ),
-    "Revenues": ConceptRule(
-        "REVENUE", "FLOW", "IS", frozenset({"revenue", "revenues", "total revenues"}), 20
-    ),
+    "Revenues": ConceptRule("REVENUE", "FLOW", "IS", frozenset({"revenue", "revenues", "total revenues"}), 20),
     "OperatingIncomeLoss": ConceptRule(
         "OPERATING_INCOME",
         "FLOW",
@@ -134,12 +132,8 @@ CONCEPT_RULES: dict[str, ConceptRule] = {
         frozenset({"research and development", "technology and development"}),
         10,
     ),
-    "Assets": ConceptRule(
-        "TOTAL_ASSETS", "INSTANT", "BS", frozenset({"total assets"}), 10
-    ),
-    "Liabilities": ConceptRule(
-        "TOTAL_LIABILITIES", "INSTANT", "BS", frozenset({"total liabilities"}), 10
-    ),
+    "Assets": ConceptRule("TOTAL_ASSETS", "INSTANT", "BS", frozenset({"total assets"}), 10),
+    "Liabilities": ConceptRule("TOTAL_LIABILITIES", "INSTANT", "BS", frozenset({"total liabilities"}), 10),
     "CashAndCashEquivalentsAtCarryingValue": ConceptRule(
         "CASH", "INSTANT", "BS", frozenset({"cash and cash equivalents"}), 10
     ),

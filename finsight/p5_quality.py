@@ -1,22 +1,19 @@
 from __future__ import annotations
 
-from pathlib import Path
-
 from finsight.database import create_configured_engine
 from finsight.quality.data_quality import run_pipeline_audit
-
-
-ROOT = Path(__file__).resolve().parents[1]
+from finsight.settings import get_settings
 
 
 def main() -> None:
-    engine = create_configured_engine()
+    settings = get_settings()
+    engine = create_configured_engine(settings)
     try:
-        report = run_pipeline_audit(engine, ROOT, ROOT / "data" / "analytics")
+        report = run_pipeline_audit(engine, settings.sec_root, settings.analytics_dir, settings.companies)
     finally:
         engine.dispose()
 
-    output_dir = ROOT / "data" / "quality"
+    output_dir = settings.quality_dir
     report.write(output_dir)
     print(f"overall_status={report.overall_status()}")
     print(f"findings={report.counts()}")

@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from pathlib import Path
-
 from finsight.analytics.ai_era import (
     AI_ERA_END,
     AI_ERA_START,
@@ -9,13 +7,11 @@ from finsight.analytics.ai_era import (
     load_p4_inputs,
     write_ai_era_outputs,
 )
-
-
-ROOT = Path(__file__).resolve().parents[1]
+from finsight.settings import get_settings
 
 
 def main() -> None:
-    analytics_dir = ROOT / "data" / "analytics"
+    analytics_dir = get_settings().analytics_dir
     inputs = load_p4_inputs(analytics_dir)
     outputs = build_ai_era_outputs(inputs)
     write_ai_era_outputs(outputs, analytics_dir)

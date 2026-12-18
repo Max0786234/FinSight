@@ -2,9 +2,10 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field
-from datetime import date, datetime, timezone
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from datetime import UTC, date, datetime
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 
@@ -14,11 +15,16 @@ from sqlalchemy.engine import Engine
 
 from finsight.analytics.kpi_analysis import build_kpi_outputs
 from finsight.ingestion.sec_loader import get_quarter_directories
+from finsight.io import atomic_write_csv, atomic_write_text
 from finsight.profiling.company_profile import CANDIDATE_CIKS
+from finsight.settings import PROJECT_ROOT
 from finsight.standardization.concepts import METRIC_CATALOG
 
-
-EXPECTED_PERIODS_PER_COMPANY = 14
+# Spacing between consecutive fiscal periods (days). Matches the P3 views and P6 analysis.
+MIN_QUARTER_GAP_DAYS = 70
+MAX_QUARTER_GAP_DAYS = 110
+NEXT_FISCAL_QUARTER = {"Q1": "Q2", "Q2": "Q3", "Q3": "Q4", "Q4": "Q1"}
+SOURCE_FORMS = {"10-Q", "10-Q/A", "10-K", "10-K/A"}
 FLOW_METRICS = {code for code, (kind, _) in METRIC_CATALOG.items() if kind == "FLOW"}
 INSTANT_METRICS = {code for code, (kind, _) in METRIC_CATALOG.items() if kind == "INSTANT"}
 METRIC_CODES = set(METRIC_CATALOG)
@@ -41,15 +47,28 @@ P4_OUTPUT_KEYS = {
     "annual_trends": ["cik", "fiscal_year", "metric_code", "data_type", "unit"],
     "variance_inputs": FACT_KEY,
     "time_series_inputs": FACT_KEY + ["unit"],
+    "financial_ratios": PERIOD_KEY,
 }
 PERIOD_CHRONOLOGY_COLUMNS = [
-    "company", "cik", "previous_fiscal_period", "previous_period_end",
-    "previous_source_adshs", "current_fiscal_period", "current_period_end",
-    "current_source_adshs", "fiscal_index_delta", "period_end_day_delta",
+    "company",
+    "cik",
+    "issue",
+    "previous_fiscal_period",
+    "previous_period_end",
+    "previous_source_adshs",
+    "current_fiscal_period",
+    "current_period_end",
+    "current_source_adshs",
+    "period_end_day_delta",
 ]
 SOURCE_RECONCILIATION_COLUMNS = [
-    "reconciliation_scope", "fact_id", "metric", "issue", "source_key",
-    "raw_value", "persisted_value",
+    "reconciliation_scope",
+    "fact_id",
+    "metric",
+    "issue",
+    "source_key",
+    "raw_value",
+    "persisted_value",
 ]
 
 
@@ -82,9 +101,7 @@ class DataQualityReport:
         allowed = {"PASS", "EXPECTED SPARSITY", "WARNING", "FAILURE"}
         if category not in allowed:
             raise ValueError(f"Unsupported data-quality category: {category}")
-        self.findings.append(
-            Finding(category, check, str(expected), str(observed), _format_details(details))
-        )
+        self.findings.append(Finding(category, check, str(expected), str(observed), _format_details(details)))
 
     def counts(self) -> dict[str, int]:
         return {
@@ -103,47 +120,47 @@ class DataQualityReport:
     def write(self, output_dir: str | Path) -> None:
         target = Path(output_dir)
         target.mkdir(parents=True, exist_ok=True)
-        pd.DataFrame([asdict(item) for item in self.findings]).to_csv(
-            target / "p5_findings.csv", index=False
+        atomic_write_csv(pd.DataFrame([asdict(item) for item in self.findings]), target / "p5_findings.csv")
+        atomic_write_csv(self.company_metric_coverage, target / "company_metric_coverage.csv")
+        atomic_write_csv(self.quarter_metric_coverage, target / "quarter_metric_coverage.csv")
+        atomic_write_csv(
+            self.period_chronology_issues.reindex(columns=PERIOD_CHRONOLOGY_COLUMNS),
+            target / "period_chronology_issues.csv",
         )
-        self.company_metric_coverage.to_csv(
-            target / "company_metric_coverage.csv", index=False
+        atomic_write_csv(
+            self.source_reconciliation_mismatches.reindex(columns=SOURCE_RECONCILIATION_COLUMNS),
+            target / "raw_reconciliation_mismatches.csv",
         )
-        self.quarter_metric_coverage.to_csv(
-            target / "quarter_metric_coverage.csv", index=False
-        )
-        self.period_chronology_issues.reindex(
-            columns=PERIOD_CHRONOLOGY_COLUMNS
-        ).to_csv(target / "period_chronology_issues.csv", index=False)
-        self.source_reconciliation_mismatches.reindex(
-            columns=SOURCE_RECONCILIATION_COLUMNS
-        ).to_csv(target / "raw_reconciliation_mismatches.csv", index=False)
-        self.p4_output_checks.to_csv(target / "p4_output_checks.csv", index=False)
+        atomic_write_csv(self.p4_output_checks, target / "p4_output_checks.csv")
         summary = {
-            "generated_at": datetime.now(timezone.utc).isoformat(),
+            "generated_at": datetime.now(UTC).isoformat(),
             "overall_status": self.overall_status(),
             "counts": self.counts(),
             "finding_count": len(self.findings),
         }
-        (target / "p5_summary.json").write_text(
-            json.dumps(summary, indent=2), encoding="utf-8"
-        )
+        atomic_write_text(json.dumps(summary, indent=2), target / "p5_summary.json")
 
 
 def run_pipeline_audit(
     engine: Engine,
     project_root: str | Path,
     p4_output_dir: str | Path | None = None,
+    companies: Mapping[str, str] | None = None,
 ) -> DataQualityReport:
     """Audit live database, original SEC source rows, P3 views, and P4 exports."""
     root = Path(project_root)
     outputs_root = Path(p4_output_dir or root / "data" / "analytics")
     report = DataQualityReport()
+    universe = dict(CANDIDATE_CIKS if companies is None else companies)
 
     with engine.connect() as connection:
+        if engine.dialect.name == "postgresql":
+            # One REPEATABLE READ, read-only transaction: every query sees the same snapshot even if a
+            # load commits while the audit runs.
+            connection = connection.execution_options(isolation_level="REPEATABLE READ", postgresql_readonly=True)
         companies = pd.read_sql_query(text("SELECT cik, company FROM companies"), connection)
         periods = pd.read_sql_query(
-             text("""SELECT c.company, p.cik, p.fiscal_year, p.fiscal_quarter, p.period_end,
+            text("""SELECT c.company, p.cik, p.fiscal_year, p.fiscal_quarter, p.period_end,
                     (SELECT string_agg(DISTINCT split_part(f.source_adsh, '|', 1), ';'
                               ORDER BY split_part(f.source_adsh, '|', 1))
                      FROM financial_facts f WHERE f.financial_period_id=p.id) AS source_adshs
@@ -173,8 +190,8 @@ def run_pipeline_audit(
         )
         p3 = load_p3_views_from_connection(connection)
 
-    _validate_companies(report, companies)
-    _validate_periods(report, periods)
+    _validate_companies(report, companies, universe)
+    _validate_periods(report, periods, universe, expected_source_periods(root, universe))
     _validate_facts(report, facts, p3)
     _validate_sources(report, facts, sources, root)
     normalized_source_mismatches = report.source_reconciliation_mismatches.copy()
@@ -206,7 +223,8 @@ def run_pipeline_audit(
         f"duplicate_rows={raw_scan_details['duplicate_raw_rows']}",
     )
     _validate_analytics(report, facts, p3)
-    _validate_coverage(report, companies, periods, facts, p3)
+    _validate_ratios(report, facts, periods, p3)
+    _validate_coverage(report, companies, periods, facts, p3, universe)
     _validate_p4_outputs(report, p3, outputs_root)
     return report
 
@@ -221,15 +239,13 @@ def load_p3_views_from_connection(connection) -> dict[str, pd.DataFrame]:
         "annual_trends": "annual_financial_trends",
         "time_series_inputs": "financial_time_series_inputs",
         "balance_sheet_inputs": "assets_liabilities_cash",
+        "financial_ratios": "financial_ratios",
     }
-    return {
-        key: pd.read_sql_query(text(f"SELECT * FROM {view}"), connection)
-        for key, view in view_names.items()
-    }
+    return {key: pd.read_sql_query(text(f"SELECT * FROM {view}"), connection) for key, view in view_names.items()}
 
 
-def _validate_companies(report: DataQualityReport, companies: pd.DataFrame) -> None:
-    expected = set(CANDIDATE_CIKS)
+def _validate_companies(report: DataQualityReport, companies: pd.DataFrame, universe: Mapping[str, str]) -> None:
+    expected = set(universe)
     actual = set(companies["cik"].astype(str))
     report.add(
         "PASS" if actual == expected else "FAILURE",
@@ -238,9 +254,7 @@ def _validate_companies(report: DataQualityReport, companies: pd.DataFrame) -> N
         f"{len(actual)} CIKs",
         {"missing": sorted(expected - actual), "unexpected": sorted(actual - expected)},
     )
-    valid = companies["cik"].astype(str).map(
-        lambda value: bool(re.fullmatch(r"[0-9]{1,10}", value)) and int(value) > 0
-    )
+    valid = companies["cik"].astype(str).map(lambda value: bool(re.fullmatch(r"[0-9]{1,10}", value)) and int(value) > 0)
     invalid_count = int((~valid).sum())
     report.add(
         "PASS" if invalid_count == 0 else "FAILURE",
@@ -258,17 +272,78 @@ def _validate_companies(report: DataQualityReport, companies: pd.DataFrame) -> N
     )
 
 
-def _validate_periods(report: DataQualityReport, periods: pd.DataFrame) -> None:
-    expected_total = len(CANDIDATE_CIKS) * EXPECTED_PERIODS_PER_COMPANY
-    counts = periods.groupby("cik").size()
-    invalid_counts = counts[counts.ne(EXPECTED_PERIODS_PER_COMPANY)]
-    report.add(
-        "PASS" if len(periods) == expected_total and invalid_counts.empty else "FAILURE",
-        "fiscal_period_coverage",
-        f"{EXPECTED_PERIODS_PER_COMPANY} periods per candidate; {expected_total} total",
-        f"{len(periods)} total; companies_with_wrong_count={len(invalid_counts)}",
-        invalid_counts.to_dict(),
-    )
+def expected_source_periods(root: str | Path, universe: Mapping[str, str]) -> dict[str, set[tuple[int, str, date]]]:
+    """Fiscal periods the SEC source says each company filed (10-Q/10-K and amendments).
+
+    Returns ``{cik: {(fiscal_year, fiscal_quarter, period_end), ...}}`` from every SUB file, with
+    FY filings labelled Q4 as P2 does. This replaces the hard-coded "14 periods per company" so new
+    quarters and companies are validated without code changes.
+    """
+    expected: dict[str, set[tuple[int, str, date]]] = {cik: set() for cik in universe}
+    for quarter_dir in get_quarter_directories(root):
+        sub_path = quarter_dir / "sub.txt"
+        if not sub_path.exists():
+            continue
+        submissions = pd.read_csv(sub_path, sep="\t", dtype="string", usecols=["cik", "form", "fy", "fp", "period"])
+        submissions["cik"] = submissions["cik"].str.strip()
+        submissions = submissions.loc[
+            submissions["cik"].isin(list(universe))
+            & submissions["form"].isin(SOURCE_FORMS)
+            & submissions["fp"].isin(["Q1", "Q2", "Q3", "FY"])
+        ]
+        for row in submissions.itertuples(index=False):
+            period_end = pd.Timestamp(str(row.period).strip()).date()
+            quarter = "Q4" if row.fp == "FY" else str(row.fp)
+            expected[str(row.cik)].add((int(_token(row.fy)), quarter, period_end))
+    return expected
+
+
+def _validate_periods(
+    report: DataQualityReport,
+    periods: pd.DataFrame,
+    universe: Mapping[str, str] | None = None,
+    expected_periods: Mapping[str, set[tuple[int, str, date]]] | None = None,
+) -> None:
+    universe = CANDIDATE_CIKS if universe is None else universe
+    periods = periods.copy()
+    periods["period_end"] = pd.to_datetime(periods["period_end"]).dt.date
+    if "source_adshs" not in periods.columns:
+        periods["source_adshs"] = None
+
+    if expected_periods is None:
+        report.add(
+            "WARNING",
+            "fiscal_period_coverage",
+            "database periods equal the periods filed in the SEC source",
+            "not checked: no SEC source periods supplied",
+        )
+    else:
+        actual: dict[str, set[tuple[int, str, date]]] = {cik: set() for cik in universe}
+        for row in periods.itertuples(index=False):
+            actual.setdefault(str(row.cik), set()).add((int(row.fiscal_year), str(row.fiscal_quarter), row.period_end))
+        unexpected = {
+            cik: sorted(str(key) for key in keys - set(expected_periods.get(cik, set())))
+            for cik, keys in actual.items()
+        }
+        missing = {
+            cik: sorted(str(key) for key in set(keys) - actual.get(cik, set()))
+            for cik, keys in expected_periods.items()
+        }
+        unexpected = {cik: keys for cik, keys in unexpected.items() if keys}
+        missing = {cik: keys for cik, keys in missing.items() if keys}
+        expected_total = sum(len(keys) for keys in expected_periods.values())
+        # A period the source never filed is a correctness failure; a filed period with no
+        # catalog facts is a coverage gap worth surfacing but not a wrong number.
+        category = "FAILURE" if unexpected else "WARNING" if missing else "PASS"
+        report.add(
+            category,
+            "fiscal_period_coverage",
+            f"database periods equal the {expected_total} fiscal periods filed in the SEC source",
+            f"{len(periods)} database periods; unexpected={sum(map(len, unexpected.values()))}; "
+            f"missing={sum(map(len, missing.values()))}",
+            {"unexpected": unexpected, "missing": missing},
+        )
+
     duplicate_keys = ["cik", "fiscal_year", "fiscal_quarter", "period_end"]
     duplicates = int(periods.duplicated(duplicate_keys).sum())
     report.add(
@@ -287,45 +362,61 @@ def _validate_periods(report: DataQualityReport, periods: pd.DataFrame) -> None:
         f"invalid={invalid_quarters}",
     )
 
-    # Fiscal-year labels are not always a reliable chronology key for issuers with
-    # non-calendar fiscal calendars. Order each company's periods by actual period_end
-    # dates instead so we validate chronology against the true time sequence.
-    ordered = periods.sort_values(["cik", "period_end"], kind="mergesort").copy()
-    ordered["period_sequence"] = ordered.groupby("cik").cumcount() + 1
-    anomalies = []
+    # Chronology is keyed on period_end only: SEC fiscal_year labels are not monotonic for every
+    # issuer (NVIDIA). Each consecutive pair of a company's periods is checked against three rules.
+    ordered = periods.sort_values(["cik", "period_end"], kind="mergesort")
+    issues: list[dict[str, Any]] = []
     for cik, group in ordered.groupby("cik", sort=False):
-        prior = None
-        prior_sequence = 0
-        for row in group.itertuples(index=False):
-            if prior is not None:
-                index_delta = row.period_sequence - prior_sequence
-                date_delta = (row.period_end - prior.period_end).days
-                if index_delta != 1 or date_delta <= 0:
-                    anomalies.append(
-                        {
-                            "company": row.company,
-                            "cik": cik,
-                            "previous_fiscal_period": f"FY{prior.fiscal_year} {prior.fiscal_quarter}",
-                            "previous_period_end": prior.period_end,
-                            "previous_source_adshs": prior.source_adshs,
-                            "current_fiscal_period": f"FY{row.fiscal_year} {row.fiscal_quarter}",
-                            "current_period_end": row.period_end,
-                            "current_source_adshs": row.source_adshs,
-                            "fiscal_index_delta": index_delta,
-                            "period_end_day_delta": date_delta,
-                        }
-                    )
-            prior = row
-            prior_sequence = row.period_sequence
-    report.period_chronology_issues = pd.DataFrame(
-        anomalies, columns=PERIOD_CHRONOLOGY_COLUMNS
+        rows = list(group.itertuples(index=False))
+        for prior, row in zip(rows, rows[1:], strict=False):
+            day_delta = (row.period_end - prior.period_end).days
+            if day_delta <= 0:
+                issue = "non_increasing_period_end"
+            elif not MIN_QUARTER_GAP_DAYS <= day_delta <= MAX_QUARTER_GAP_DAYS:
+                issue = "irregular_period_spacing"
+            elif NEXT_FISCAL_QUARTER.get(str(prior.fiscal_quarter)) != str(row.fiscal_quarter):
+                issue = "fiscal_quarter_label_jump"
+            else:
+                continue
+            issues.append(
+                {
+                    "company": row.company,
+                    "cik": cik,
+                    "issue": issue,
+                    "previous_fiscal_period": f"FY{prior.fiscal_year} {prior.fiscal_quarter}",
+                    "previous_period_end": prior.period_end,
+                    "previous_source_adshs": prior.source_adshs,
+                    "current_fiscal_period": f"FY{row.fiscal_year} {row.fiscal_quarter}",
+                    "current_period_end": row.period_end,
+                    "current_source_adshs": row.source_adshs,
+                    "period_end_day_delta": day_delta,
+                }
+            )
+    report.period_chronology_issues = pd.DataFrame(issues, columns=PERIOD_CHRONOLOGY_COLUMNS)
+
+    def of_kind(kind: str) -> list[dict[str, Any]]:
+        return [issue for issue in issues if issue["issue"] == kind]
+
+    report.add(
+        "PASS" if not of_kind("non_increasing_period_end") else "FAILURE",
+        "fiscal_period_sequence_and_date_order",
+        "period_end strictly increases within each company",
+        f"non_increasing_transitions={len(of_kind('non_increasing_period_end'))}",
+        of_kind("non_increasing_period_end"),
     )
     report.add(
-        "PASS" if not anomalies else "FAILURE",
-        "fiscal_period_sequence_and_date_order",
-        "each next company period advances one chronological position and has a later period end",
-        f"anomalous_transitions={len(anomalies)}",
-        anomalies,
+        "PASS" if not of_kind("irregular_period_spacing") else "WARNING",
+        "fiscal_period_spacing",
+        f"consecutive period ends are {MIN_QUARTER_GAP_DAYS}-{MAX_QUARTER_GAP_DAYS} days apart",
+        f"irregular_gaps={len(of_kind('irregular_period_spacing'))}",
+        of_kind("irregular_period_spacing"),
+    )
+    report.add(
+        "PASS" if not of_kind("fiscal_quarter_label_jump") else "FAILURE",
+        "fiscal_quarter_label_progression",
+        "normally spaced consecutive periods advance Q1->Q2->Q3->Q4->Q1",
+        f"label_jumps={len(of_kind('fiscal_quarter_label_jump'))}",
+        of_kind("fiscal_quarter_label_jump"),
     )
 
 
@@ -342,8 +433,15 @@ def _validate_facts(
         f"duplicates={duplicate_count}",
     )
     required_fact_columns = [
-        "value", "unit", "source_tag", "taxonomy_version", "source_adsh",
-        "source_ddate", "source_qtrs", "calculation_method", "data_type",
+        "value",
+        "unit",
+        "source_tag",
+        "taxonomy_version",
+        "source_adsh",
+        "source_ddate",
+        "source_qtrs",
+        "calculation_method",
+        "data_type",
     ]
     null_counts = facts[required_fact_columns].isna().sum()
     null_total = int(null_counts.sum())
@@ -355,9 +453,7 @@ def _validate_facts(
         null_counts[null_counts.gt(0)].to_dict(),
     )
 
-    expected_types = facts["metric_code"].map(
-        {metric: metadata[0] for metric, metadata in METRIC_CATALOG.items()}
-    )
+    expected_types = facts["metric_code"].map({metric: metadata[0] for metric, metadata in METRIC_CATALOG.items()})
     type_mismatch = facts["data_type"].ne(expected_types) | facts["catalog_data_type"].ne(expected_types)
     mismatch_count = int(type_mismatch.sum())
     report.add(
@@ -366,7 +462,8 @@ def _validate_facts(
         "metric catalog, financial_metrics, and fact data_type agree",
         f"mismatches={mismatch_count}",
         facts.loc[type_mismatch, ["cik", "metric_code", "data_type", "catalog_data_type"]]
-        .head(20).to_dict(orient="records"),
+        .head(20)
+        .to_dict(orient="records"),
     )
 
     invalid_units = facts.loc[~facts["unit"].eq("USD")]
@@ -386,11 +483,11 @@ def _validate_facts(
         "nonnegative totals/outflow concepts should not be negative absent issuer-specific evidence",
         f"negative_rows={len(unusual_negative)}",
         unusual_negative[["company", "cik", "fiscal_year", "fiscal_quarter", "metric_code", "value"]]
-        .head(20).to_dict(orient="records"),
+        .head(20)
+        .to_dict(orient="records"),
     )
     permitted_negative = facts.loc[
-        facts["metric_code"].isin({"OPERATING_INCOME", "NET_INCOME", "OPERATING_CASH_FLOW"})
-        & facts["value"].lt(0)
+        facts["metric_code"].isin({"OPERATING_INCOME", "NET_INCOME", "OPERATING_CASH_FLOW"}) & facts["value"].lt(0)
     ]
     report.add(
         "PASS",
@@ -430,8 +527,7 @@ def _validate_sources(
 ) -> None:
     submission_metadata = _load_submission_metadata(root, sources)
     source_groups = {
-        (fact_id, role): group
-        for (fact_id, role), group in sources.groupby(["financial_fact_id", "source_role"])
+        (fact_id, role): group for (fact_id, role), group in sources.groupby(["financial_fact_id", "source_role"])
     }
     source_issues = []
     for row in facts.to_dict(orient="records"):
@@ -440,7 +536,14 @@ def _validate_sources(
         current = source_groups.get((fact_id, role), pd.DataFrame())
         prior = source_groups.get((fact_id, "prior_ytd"), pd.DataFrame())
         if len(current) != 1:
-            source_issues.append({"fact_id": fact_id, "metric": row["metric_code"], "issue": "current source row count", "count": len(current)})
+            source_issues.append(
+                {
+                    "fact_id": fact_id,
+                    "metric": row["metric_code"],
+                    "issue": "current source row count",
+                    "count": len(current),
+                }
+            )
             continue
         current_row = current.iloc[0]
         issues = []
@@ -497,9 +600,9 @@ def _validate_sources(
                         submission_metadata.get(str(prior_row["source_adsh"])),
                     )
                 )
-                for field in ("source_tag", "taxonomy_version", "unit"):
-                    if _token(prior_row[field]) != _token(current_row[field]):
-                        issues.append(f"YTD sources differ on {field}")
+                for field_name in ("source_tag", "taxonomy_version", "unit"):
+                    if _token(prior_row[field_name]) != _token(current_row[field_name]):
+                        issues.append(f"YTD sources differ on {field_name}")
                 if _decimal(prior_row["value"]) != _decimal(row["prior_source_value"]):
                     issues.append("prior source_value mismatch")
                 if len(source_adsh_tokens) != 2 or source_adsh_tokens[1] != str(prior_row["source_adsh"]):
@@ -521,9 +624,7 @@ def _validate_sources(
         f"one source row per direct fact plus one prior row per YTD difference ({expected_source_rows})",
         f"source_rows={len(sources)}",
     )
-    report.source_reconciliation_mismatches = pd.DataFrame(
-        source_issues, columns=SOURCE_RECONCILIATION_COLUMNS
-    )
+    report.source_reconciliation_mismatches = pd.DataFrame(source_issues, columns=SOURCE_RECONCILIATION_COLUMNS)
     report.add(
         "PASS" if not source_issues else "FAILURE",
         "normalized_source_and_ytd_arithmetic",
@@ -544,8 +645,12 @@ def _load_submission_metadata(root: Path, sources: pd.DataFrame) -> dict[str, di
             sub_path,
             sep="\t",
             dtype={
-                "adsh": "string", "cik": "string", "form": "string",
-                "fy": "string", "fp": "string", "filed": "string",
+                "adsh": "string",
+                "cik": "string",
+                "form": "string",
+                "fy": "string",
+                "fp": "string",
+                "filed": "string",
             },
             usecols=["adsh", "cik", "form", "fy", "fp", "period", "filed"],
         )
@@ -593,106 +698,78 @@ def _source_submission_issues(
     return issues
 
 
-def _reconcile_raw_num(
-    root: Path, sources: pd.DataFrame
-) -> tuple[pd.DataFrame, dict[str, Any]]:
-    source_columns = ["source_adsh", "source_tag", "taxonomy_version", "ddate", "qtrs", "unit", "value", "segments", "coreg"]
-    expected_rows = sources[source_columns].drop_duplicates()
-    expected: dict[tuple[str, ...], Decimal] = {}
-    for row in expected_rows.to_dict(orient="records"):
-        key = _raw_source_key(row)
-        value = _decimal(row["value"])
-        if key in expected and expected[key] != value:
-            return pd.DataFrame(
-                [{"source_key": key, "issue": "conflicting persisted source values"}],
-                columns=SOURCE_RECONCILIATION_COLUMNS,
-            ), {
-                "distinct_persisted_source_facts": len(expected_rows),
-                "scanned_raw_source_facts": 0,
-            }
-        expected[key] = value
+RATIO_DEFINITIONS = {
+    # column: (numerator metrics (minuend, subtrahend...), denominator metric, scale, unit-matched metrics)
+    "free_cash_flow_margin_pct": (("OPERATING_CASH_FLOW", "CAPEX"), "REVENUE", Decimal(100)),
+    "r_and_d_intensity_pct": (("R_AND_D",), "REVENUE", Decimal(100)),
+    "capex_intensity_pct": (("CAPEX",), "REVENUE", Decimal(100)),
+    "liabilities_to_assets_pct": (("TOTAL_LIABILITIES",), "TOTAL_ASSETS", Decimal(100)),
+    "cash_to_liabilities_ratio": (("CASH",), "TOTAL_LIABILITIES", Decimal(1)),
+}
 
-    accession_to_quarter: dict[str, Path] = {}
-    duplicate_accessions = []
-    for quarter_dir in get_quarter_directories(root):
-        submission_path = quarter_dir / "sub.txt"
-        if not submission_path.exists():
+
+def expected_ratios(metrics: Mapping[str, tuple[Decimal, str]]) -> dict[str, Decimal | None]:
+    """Recompute the financial_ratios view for one company period from raw metric values.
+
+    ``metrics`` maps metric_code -> (value, unit). Independent of the SQL: Decimal arithmetic,
+    half-up rounding to 4 places like PostgreSQL ROUND(numeric, 4).
+    """
+    result: dict[str, Decimal | None] = {}
+    ocf, capex = metrics.get("OPERATING_CASH_FLOW"), metrics.get("CAPEX")
+    result["free_cash_flow"] = ocf[0] - capex[0] if ocf and capex and ocf[1] == capex[1] else None
+    for column, (numerators, denominator, scale) in RATIO_DEFINITIONS.items():
+        inputs = [metrics.get(code) for code in (*numerators, denominator)]
+        if any(item is None for item in inputs) or len({unit for _value, unit in inputs}) != 1:
+            result[column] = None
             continue
-        submissions = pd.read_csv(
-            submission_path,
-            sep="\t",
-            dtype={"adsh": "string"},
-            usecols=["adsh"],
-        )
-        matches = set(submissions["adsh"].dropna().astype(str)) & {
-            key[0] for key in expected
-        }
-        for accession in matches:
-            if accession in accession_to_quarter:
-                duplicate_accessions.append(accession)
-            accession_to_quarter[accession] = quarter_dir
-
-    by_quarter: dict[Path, set[str]] = {}
-    for accession, quarter_dir in accession_to_quarter.items():
-        by_quarter.setdefault(quarter_dir, set()).add(accession)
-
-    raw_values: dict[tuple[str, ...], Decimal] = {}
-    duplicate_raw_rows = 0
-    for quarter_dir, accessions in by_quarter.items():
-        num_path = quarter_dir / "num.txt"
-        if not num_path.exists():
+        values = [value for value, _unit in inputs]
+        numerator = values[0] - sum(values[1:-1], Decimal(0))
+        if values[-1] == 0:
+            result[column] = None
             continue
-        chunks = pd.read_csv(
-            num_path,
-            sep="\t",
-            dtype={
-                "adsh": "string", "tag": "string", "version": "string",
-                "ddate": "string", "qtrs": "string", "uom": "string",
-                "segments": "string", "coreg": "string", "value": "string",
-            },
-            usecols=["adsh", "tag", "version", "ddate", "qtrs", "uom", "segments", "coreg", "value"],
-            chunksize=250_000,
-        )
-        for chunk in chunks:
-            selected = chunk.loc[chunk["adsh"].isin(accessions)]
-            for row in selected.to_dict(orient="records"):
-                key = _raw_source_key(
+        result[column] = (scale * numerator / values[-1]).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
+    return result
+
+
+def _validate_ratios(
+    report: DataQualityReport, facts: pd.DataFrame, periods: pd.DataFrame, p3: dict[str, pd.DataFrame]
+) -> None:
+    ratios = p3.get("financial_ratios")
+    if ratios is None:
+        report.add("FAILURE", "financial_ratios_view", "financial_ratios view present", "missing")
+        return
+    by_period: dict[tuple[str, str], dict[str, tuple[Decimal, str]]] = {}
+    for row in facts.to_dict(orient="records"):
+        key = (str(row["cik"]), _token(row["period_end"]))
+        by_period.setdefault(key, {})[row["metric_code"]] = (_decimal(row["value"]), str(row["unit"]))
+    mismatches = []
+    for row in ratios.to_dict(orient="records"):
+        expected = expected_ratios(by_period.get((str(row["cik"]), _token(row["period_end"])), {}))
+        for column, want in expected.items():
+            actual = _maybe_decimal(row.get(column))
+            if actual != want:
+                mismatches.append(
                     {
-                        "source_adsh": row["adsh"],
-                        "source_tag": row["tag"],
-                        "taxonomy_version": row["version"],
-                        "ddate": row["ddate"],
-                        "qtrs": row["qtrs"],
-                        "unit": row["uom"],
-                        "segments": row["segments"],
-                        "coreg": row["coreg"],
+                        "cik": row["cik"],
+                        "period_end": _token(row["period_end"]),
+                        "ratio": column,
+                        "expected": str(want),
+                        "actual": str(actual),
                     }
                 )
-                if key not in expected:
-                    continue
-                if key in raw_values:
-                    duplicate_raw_rows += 1
-                raw_values[key] = _decimal(row["value"])
-
-    mismatches = []
-    for key, expected_value in expected.items():
-        if key not in raw_values:
-            mismatches.append({"source_key": key, "issue": "persisted source row missing from downloaded NUM"})
-        elif raw_values[key] != expected_value:
-            mismatches.append(
-                {
-                    "source_key": key,
-                    "issue": "raw NUM value differs from persisted source value",
-                    "raw_value": str(raw_values[key]),
-                    "persisted_value": str(expected_value),
-                }
-            )
-    return pd.DataFrame(mismatches, columns=SOURCE_RECONCILIATION_COLUMNS), {
-        "distinct_persisted_source_facts": len(expected),
-        "scanned_raw_source_facts": len(raw_values),
-        "duplicate_submission_accessions": len(duplicate_accessions),
-        "duplicate_raw_rows": duplicate_raw_rows,
-    }
+    report.add(
+        "PASS" if len(ratios) == len(periods) else "FAILURE",
+        "financial_ratios_row_coverage",
+        "one ratio row per fiscal period",
+        f"ratio_rows={len(ratios)}; periods={len(periods)}",
+    )
+    report.add(
+        "PASS" if not mismatches else "FAILURE",
+        "financial_ratios_recomputed",
+        "every ratio equals an independent Decimal recomputation from stored facts",
+        f"mismatches={len(mismatches)}",
+        mismatches[:20],
+    )
 
 
 def _validate_analytics(
@@ -714,13 +791,18 @@ def _validate_analytics(
             if revenue is None or income is None or revenue == 0 or not same_unit:
                 expected = None
             else:
-                expected = (Decimal(100) * income / revenue).quantize(
-                    Decimal("0.0001"), rounding=ROUND_HALF_UP
-                )
+                expected = (Decimal(100) * income / revenue).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
             actual = _maybe_decimal(row.get(margin_column))
             if actual != expected:
                 margin_mismatches.append(
-                    {"cik": row["cik"], "fiscal_year": row["fiscal_year"], "fiscal_quarter": row["fiscal_quarter"], "metric": margin_column, "expected": str(expected), "actual": str(actual)}
+                    {
+                        "cik": row["cik"],
+                        "fiscal_year": row["fiscal_year"],
+                        "fiscal_quarter": row["fiscal_quarter"],
+                        "metric": margin_column,
+                        "expected": str(expected),
+                        "actual": str(actual),
+                    }
                 )
     report.add(
         "PASS" if not margin_mismatches else "FAILURE",
@@ -734,7 +816,11 @@ def _validate_analytics(
     variance_mismatches = []
     for row in variance.to_dict(orient="records"):
         for prior_key, value_key, pct_key in (
-            ("previous_fiscal_quarter_value", "variance_from_previous_quarter", "change_pct_of_previous_quarter_magnitude"),
+            (
+                "previous_fiscal_quarter_value",
+                "variance_from_previous_quarter",
+                "change_pct_of_previous_quarter_magnitude",
+            ),
             ("same_fiscal_quarter_prior_year_value", "variance_from_prior_year", "change_pct_of_prior_year_magnitude"),
         ):
             current = _maybe_decimal(row.get("actual_value"))
@@ -747,7 +833,13 @@ def _validate_analytics(
                 )
             if _maybe_decimal(row.get(value_key)) != expected_value or _maybe_decimal(row.get(pct_key)) != expected_pct:
                 variance_mismatches.append(
-                    {"cik": row["cik"], "metric": row["metric_code"], "field": value_key, "expected": str(expected_value), "actual": str(row.get(value_key))}
+                    {
+                        "cik": row["cik"],
+                        "metric": row["metric_code"],
+                        "field": value_key,
+                        "expected": str(expected_value),
+                        "actual": str(row.get(value_key)),
+                    }
                 )
                 break
     report.add(
@@ -759,11 +851,19 @@ def _validate_analytics(
     )
 
     growth = p3["growth_analysis"]
-    core_variance = variance.loc[
-        variance["metric_code"].isin({"REVENUE", "OPERATING_INCOME", "NET_INCOME"})
-    ]
+    core_variance = variance.loc[variance["metric_code"].isin({"REVENUE", "OPERATING_INCOME", "NET_INCOME"})]
     growth_join = growth.merge(
-        core_variance[["cik", "fiscal_year", "fiscal_quarter", "period_end", "metric_code", "change_pct_of_previous_quarter_magnitude", "change_pct_of_prior_year_magnitude"]],
+        core_variance[
+            [
+                "cik",
+                "fiscal_year",
+                "fiscal_quarter",
+                "period_end",
+                "metric_code",
+                "change_pct_of_previous_quarter_magnitude",
+                "change_pct_of_prior_year_magnitude",
+            ]
+        ],
         on=FACT_KEY,
         how="outer",
         indicator=True,
@@ -805,23 +905,24 @@ def _validate_coverage(
     periods: pd.DataFrame,
     facts: pd.DataFrame,
     p3: dict[str, pd.DataFrame],
+    universe: Mapping[str, str],
 ) -> None:
     company_periods = periods.groupby(["cik", "company"]).size().rename("expected_periods").reset_index()
     metric_grid = pd.MultiIndex.from_product(
         [companies["cik"].astype(str), sorted(METRIC_CODES)], names=["cik", "metric_code"]
     ).to_frame(index=False)
-    company_metric = metric_grid.merge(
-        company_periods, on="cik", how="left", validate="many_to_one"
-    ).merge(
+    company_metric = metric_grid.merge(company_periods, on="cik", how="left", validate="many_to_one").merge(
         facts.groupby(["cik", "metric_code"]).size().rename("observed_periods").reset_index(),
-        on=["cik", "metric_code"], how="left", validate="one_to_one",
+        on=["cik", "metric_code"],
+        how="left",
+        validate="one_to_one",
     )
     company_metric["observed_periods"] = company_metric["observed_periods"].fillna(0).astype(int)
     company_metric["missing_periods"] = company_metric["expected_periods"] - company_metric["observed_periods"]
     company_metric["coverage_pct"] = (
         100 * company_metric["observed_periods"] / company_metric["expected_periods"]
     ).round(2)
-    company_metric["company"] = company_metric["cik"].map(CANDIDATE_CIKS)
+    company_metric["company"] = company_metric["cik"].map(universe)
     report.company_metric_coverage = company_metric[
         ["company", "cik", "metric_code", "expected_periods", "observed_periods", "missing_periods", "coverage_pct"]
     ].sort_values(["company", "metric_code"])
@@ -832,7 +933,9 @@ def _validate_coverage(
         names=["fiscal_quarter", "metric_code"],
     ).to_frame(index=False)
     quarter_metric = quarter_grid.merge(period_denominators, on="fiscal_quarter", how="left")
-    observed_by_quarter = facts.groupby(["fiscal_quarter", "metric_code"]).size().rename("observed_periods").reset_index()
+    observed_by_quarter = (
+        facts.groupby(["fiscal_quarter", "metric_code"]).size().rename("observed_periods").reset_index()
+    )
     quarter_metric = quarter_metric.merge(
         observed_by_quarter, on=["fiscal_quarter", "metric_code"], how="left", validate="one_to_one"
     )
@@ -851,14 +954,14 @@ def _validate_coverage(
                 f"metric_coverage_{metric_code.lower()}",
                 "coverage limited to facts present in the validated SEC mappings",
                 f"observed={int(group['observed_periods'].sum())}; missing_combinations={missing}",
-                group.loc[group["missing_periods"].gt(0), ["company", "observed_periods", "expected_periods"]].to_dict(orient="records"),
+                group.loc[group["missing_periods"].gt(0), ["company", "observed_periods", "expected_periods"]].to_dict(
+                    orient="records"
+                ),
             )
 
     q4_periods = periods.loc[periods["fiscal_quarter"].eq("Q4")]
     q4_flow_expected_missing = len(q4_periods) * len(FLOW_METRICS)
-    q4_flow_observed = int(
-        (facts["data_type"].eq("FLOW") & facts["fiscal_quarter"].eq("Q4")).sum()
-    )
+    q4_flow_observed = int((facts["data_type"].eq("FLOW") & facts["fiscal_quarter"].eq("Q4")).sum())
     report.add(
         "EXPECTED SPARSITY" if q4_flow_observed == 0 else "FAILURE",
         "q4_flow_coverage",
@@ -891,20 +994,40 @@ def _validate_p4_outputs(
         "annual_trends": ["cik", "fiscal_year", "metric_code", "data_type", "unit"],
         "variance_inputs": FACT_KEY,
         "time_series_inputs": FACT_KEY + ["unit"],
+        "financial_ratios": PERIOD_KEY,
     }
     checks = []
     for name, expected in expected_tables.items():
         path = output_dir / f"{name}.csv"
         if not path.is_file():
-            checks.append({"output": name, "status": "missing", "expected_rows": len(expected), "actual_rows": None, "mismatches": None, "duplicate_keys": None, "missing_company": None, "missing_period": None})
-            report.add("FAILURE", f"p4_output_{name}", "CSV exists and matches live P3-derived frame", "file missing", str(path))
+            checks.append(
+                {
+                    "output": name,
+                    "status": "missing",
+                    "expected_rows": len(expected),
+                    "actual_rows": None,
+                    "mismatches": None,
+                    "duplicate_keys": None,
+                    "missing_company": None,
+                    "missing_period": None,
+                }
+            )
+            report.add(
+                "FAILURE",
+                f"p4_output_{name}",
+                "CSV exists and matches live P3-derived frame",
+                "file missing",
+                _display_path(path),
+            )
             continue
         actual = pd.read_csv(path, dtype="string")
         keys = duplicate_keys[name]
         duplicate_count = int(actual.duplicated(keys).sum()) if set(keys).issubset(actual.columns) else len(actual)
         company_column = "company" if "company" in actual else None
-        period_column = "latest_period_end" if "latest_period_end" in actual else (
-            "period_end" if "period_end" in actual else "fiscal_year"
+        period_column = (
+            "latest_period_end"
+            if "latest_period_end" in actual
+            else ("period_end" if "period_end" in actual else "fiscal_year")
         )
         missing_company = int(actual[company_column].isna().sum()) if company_column else len(actual)
         missing_period = int(actual[period_column].isna().sum()) if period_column in actual else len(actual)
@@ -912,7 +1035,9 @@ def _validate_p4_outputs(
         checks.append(
             {
                 "output": name,
-                "status": "pass" if not (mismatch_count or duplicate_count or missing_company or missing_period) else "fail",
+                "status": "pass"
+                if not (mismatch_count or duplicate_count or missing_company or missing_period)
+                else "fail",
                 "expected_rows": len(expected),
                 "actual_rows": len(actual),
                 "mismatches": mismatch_count,
@@ -926,9 +1051,17 @@ def _validate_p4_outputs(
             f"p4_output_{name}",
             f"{len(expected)} rows matching live P3-derived output with identifiers and unique keys",
             f"rows={len(actual)}; mismatches={mismatch_count}; duplicates={duplicate_count}; missing_company={missing_company}; missing_period={missing_period}",
-            str(path),
+            _display_path(path),
         )
     report.p4_output_checks = pd.DataFrame(checks)
+
+
+def _display_path(path: Path) -> str:
+    """Path as written into reports: relative to the project root, never a machine-specific prefix."""
+    try:
+        return path.resolve().relative_to(PROJECT_ROOT).as_posix()
+    except ValueError:
+        return path.name
 
 
 def _frame_mismatch_count(expected: pd.DataFrame, actual: pd.DataFrame, keys: list[str]) -> int:
@@ -949,17 +1082,29 @@ def _frame_mismatch_count(expected: pd.DataFrame, actual: pd.DataFrame, keys: li
     for key in keys:
         left[key] = left[key].map(_key_token)
         right[key] = right[key].map(_key_token)
-    merged = left.merge(right, on=keys, how="outer", suffixes=("_expected", "_actual"), indicator=True, validate="one_to_one")
+    merged = left.merge(
+        right, on=keys, how="outer", suffixes=("_expected", "_actual"), indicator=True, validate="one_to_one"
+    )
     mismatches = row_count_difference + int(merged["_merge"].ne("both").sum())
     for column in compare_columns:
         expected_values = merged[f"{column}_expected"]
         actual_values = merged[f"{column}_actual"]
-        mismatches += sum(not _values_equal(a, b) for a, b in zip(expected_values, actual_values))
+        mismatches += sum(not _values_equal(a, b) for a, b in zip(expected_values, actual_values, strict=True))
     return mismatches
 
 
 def _reconcile_raw_num(root: Path, sources: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, Any]]:
-    raw_columns = ["source_adsh", "source_tag", "taxonomy_version", "ddate", "qtrs", "unit", "value", "segments", "coreg"]
+    raw_columns = [
+        "source_adsh",
+        "source_tag",
+        "taxonomy_version",
+        "ddate",
+        "qtrs",
+        "unit",
+        "value",
+        "segments",
+        "coreg",
+    ]
     distinct_sources = sources[raw_columns].drop_duplicates()
     expected: dict[tuple[str, ...], Decimal] = {}
     for row in distinct_sources.to_dict(orient="records"):
@@ -993,7 +1138,10 @@ def _reconcile_raw_num(root: Path, sources: pd.DataFrame) -> tuple[pd.DataFrame,
         reader = pd.read_csv(
             num_path,
             sep="\t",
-            dtype={column: "string" for column in ("adsh", "tag", "version", "ddate", "qtrs", "uom", "segments", "coreg", "value")},
+            dtype={
+                column: "string"
+                for column in ("adsh", "tag", "version", "ddate", "qtrs", "uom", "segments", "coreg", "value")
+            },
             usecols=["adsh", "tag", "version", "ddate", "qtrs", "uom", "segments", "coreg", "value"],
             chunksize=250_000,
         )
@@ -1002,10 +1150,14 @@ def _reconcile_raw_num(root: Path, sources: pd.DataFrame) -> tuple[pd.DataFrame,
             for row in selected.to_dict(orient="records"):
                 key = _raw_source_key(
                     {
-                        "source_adsh": row["adsh"], "source_tag": row["tag"],
-                        "taxonomy_version": row["version"], "ddate": row["ddate"],
-                        "qtrs": row["qtrs"], "unit": row["uom"],
-                        "segments": row["segments"], "coreg": row["coreg"],
+                        "source_adsh": row["adsh"],
+                        "source_tag": row["tag"],
+                        "taxonomy_version": row["version"],
+                        "ddate": row["ddate"],
+                        "qtrs": row["qtrs"],
+                        "unit": row["uom"],
+                        "segments": row["segments"],
+                        "coreg": row["coreg"],
                     }
                 )
                 if key not in expected:
@@ -1017,10 +1169,17 @@ def _reconcile_raw_num(root: Path, sources: pd.DataFrame) -> tuple[pd.DataFrame,
     mismatches = []
     for key, expected_value in expected.items():
         if key not in raw_values:
-            mismatches.append({"source_key": key, "issue": "stored source fact not found in raw NUM"})
+            mismatches.append({"source_key": key, "issue": "persisted source row missing from downloaded NUM"})
         elif raw_values[key] != expected_value:
-            mismatches.append({"source_key": key, "issue": "NUM value differs", "raw": str(raw_values[key]), "stored": str(expected_value)})
-    return pd.DataFrame(mismatches), {
+            mismatches.append(
+                {
+                    "source_key": key,
+                    "issue": "raw NUM value differs from persisted source value",
+                    "raw_value": str(raw_values[key]),
+                    "persisted_value": str(expected_value),
+                }
+            )
+    return pd.DataFrame(mismatches, columns=SOURCE_RECONCILIATION_COLUMNS), {
         "distinct_persisted_source_facts": len(expected),
         "matched_raw_source_facts": sum(key in raw_values for key in expected),
         "duplicate_submission_accessions": len(duplicated_submission_accessions),
@@ -1030,16 +1189,20 @@ def _reconcile_raw_num(root: Path, sources: pd.DataFrame) -> tuple[pd.DataFrame,
 
 def _raw_source_key(row: dict[str, Any]) -> tuple[str, ...]:
     return (
-        _token(row["source_adsh"]), _token(row["source_tag"]),
-        _token(row["taxonomy_version"]), _token(row["ddate"]),
-        _token(row["qtrs"]), _token(row["unit"]),
-        _token(row.get("segments")), _token(row.get("coreg")),
+        _token(row["source_adsh"]),
+        _token(row["source_tag"]),
+        _token(row["taxonomy_version"]),
+        _token(row["ddate"]),
+        _token(row["qtrs"]),
+        _token(row["unit"]),
+        _token(row.get("segments")),
+        _token(row.get("coreg")),
     )
 
 
 def _series_values_equal(left: pd.Series, right: pd.Series) -> pd.Series:
     return pd.Series(
-        [_values_equal(a, b) for a, b in zip(left, right)],
+        [_values_equal(a, b) for a, b in zip(left, right, strict=True)],
         index=left.index,
         dtype=bool,
     )

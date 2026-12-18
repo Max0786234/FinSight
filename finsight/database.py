@@ -20,14 +20,15 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     create_engine,
+    delete,
     event,
     select,
     update,
 )
 from sqlalchemy.engine import Engine
 
+from finsight.settings import Settings, get_settings
 from finsight.standardization.concepts import METRIC_CATALOG
-
 
 METADATA = MetaData()
 
@@ -80,7 +81,10 @@ financial_facts = Table(
     Column("prior_source_ddate", Date),
     Column("prior_source_qtrs", Integer),
     Column("prior_source_value", Numeric(30, 6)),
-    CheckConstraint("calculation_method IN ('reported_standalone', 'ytd_difference', 'reported_instant')", name="ck_financial_fact_calculation"),
+    CheckConstraint(
+        "calculation_method IN ('reported_standalone', 'ytd_difference', 'reported_instant')",
+        name="ck_financial_fact_calculation",
+    ),
     CheckConstraint("data_type IN ('FLOW', 'INSTANT')", name="ck_financial_fact_data_type"),
     CheckConstraint(
         "(calculation_method = 'ytd_difference' AND prior_source_value IS NOT NULL) OR "
@@ -113,7 +117,9 @@ financial_fact_sources = Table(
     Column("value", Numeric(30, 6), nullable=False),
     Column("segments", Text),
     Column("coreg", String(32)),
-    CheckConstraint("source_role IN ('standalone', 'current_ytd', 'prior_ytd', 'instant')", name="ck_financial_fact_source_role"),
+    CheckConstraint(
+        "source_role IN ('standalone', 'current_ytd', 'prior_ytd', 'instant')", name="ck_financial_fact_source_role"
+    ),
     CheckConstraint("qtrs BETWEEN 0 AND 4", name="ck_financial_fact_source_qtrs"),
     CheckConstraint("segments IS NULL AND coreg IS NULL", name="ck_financial_fact_source_consolidated"),
     UniqueConstraint("financial_fact_id", "source_role", name="uq_financial_fact_source_role"),
@@ -128,6 +134,64 @@ class LoadReport:
     facts_inserted: int
     facts_updated: int
     facts_unchanged: int
+    facts_deleted: int = 0
+    sources_deleted: int = 0
+    periods_deleted: int = 0
+    companies_deleted: int = 0
+
+
+class UnsafeDeleteError(ValueError):
+    """The load would delete an unexpectedly large share of existing facts."""
+
+
+DELETE_CHUNK = 1000
+
+
+def split_sql_statements(script: str) -> list[str]:
+    """Split a SQL script into statements on top-level semicolons.
+
+    Ignores semicolons inside single-quoted literals and ``--`` comments, which the previous
+    ``script.split(";")`` approach would have broken on.
+    """
+    statements: list[str] = []
+    current: list[str] = []
+    in_literal = in_comment = False
+    index = 0
+    while index < len(script):
+        char = script[index]
+        if in_comment:
+            if char == "\n":
+                in_comment = False
+            current.append(char)
+        elif in_literal:
+            current.append(char)
+            if char == "'":
+                if index + 1 < len(script) and script[index + 1] == "'":
+                    current.append("'")
+                    index += 1
+                else:
+                    in_literal = False
+        elif char == "-" and script.startswith("--", index):
+            in_comment = True
+            current.append(char)
+        elif char == "'":
+            in_literal = True
+            current.append(char)
+        elif char == ";":
+            statements.append("".join(current))
+            current = []
+        else:
+            current.append(char)
+        index += 1
+    statements.append("".join(current))
+    cleaned = []
+    for statement in statements:
+        meaningful = "\n".join(
+            line for line in statement.splitlines() if line.strip() and not line.strip().startswith("--")
+        )
+        if meaningful.strip():
+            cleaned.append(statement.strip())
+    return cleaned
 
 
 def create_schema(engine: Engine) -> None:
@@ -138,7 +202,7 @@ def create_schema(engine: Engine) -> None:
 
     METADATA.create_all(engine)
     views_path = Path(__file__).resolve().parents[1] / "sql" / "views.sql"
-    statements = [part.strip() for part in views_path.read_text(encoding="utf-8").split(";") if part.strip()]
+    statements = split_sql_statements(views_path.read_text(encoding="utf-8"))
     with engine.begin() as connection:
         for statement in statements:
             if engine.dialect.name == "sqlite":
@@ -148,39 +212,49 @@ def create_schema(engine: Engine) -> None:
             connection.exec_driver_sql(statement)
 
 
-def create_configured_engine() -> Engine:
-    from os import getenv
-
-    from dotenv import load_dotenv
-    from sqlalchemy import URL
-
-    load_dotenv(Path(__file__).resolve().parents[1] / ".env")
-    host = getenv("DB_HOST", "localhost")
-    port = int(getenv("DB_PORT", "5432"))
-    database = getenv("DB_NAME", "finsight")
-    username = getenv("DB_USER", "postgres")
-    password = getenv("DB_PASSWORD")
-    if not password:
-        raise RuntimeError("Set DB_PASSWORD in the environment or repository .env file before loading PostgreSQL")
-    url = URL.create(
-        "postgresql+psycopg2",
-        username=username,
-        password=password,
-        host=host,
-        port=port,
-        database=database,
-    )
+def create_configured_engine(settings: Settings | None = None) -> Engine:
+    """Create the PostgreSQL engine from settings; credentials are never logged or formatted into strings."""
+    url = (settings or get_settings()).require_database_url()
     return create_engine(url, pool_pre_ping=True)
 
 
 def load_financial_data(
-    engine: Engine, facts: pd.DataFrame, company_rows: pd.DataFrame
+    engine: Engine,
+    facts: pd.DataFrame,
+    company_rows: pd.DataFrame,
+    *,
+    prune: bool = True,
+    max_delete_fraction: float = 0.10,
 ) -> LoadReport:
+    """Make the database match ``facts`` exactly, in one transaction.
+
+    New rows are inserted, changed rows updated and identical rows left alone (idempotent). With
+    ``prune`` (the default) rows the dataset no longer contains are deleted, so a re-run after a
+    mapping change or a revised filing converges instead of leaving stale facts behind. As a guard
+    against loading a partial dataset (for example a half-copied SEC folder), the load aborts and
+    rolls back if it would delete more than ``max_delete_fraction`` of the existing facts.
+    """
     required = {
-        "company", "cik", "fiscal_year", "fiscal_quarter", "period_end", "metric",
-        "value", "unit", "source_tag", "taxonomy_version", "source_adsh",
-        "source_ddate", "source_qtrs", "calculation_method", "data_type", "source_value",
-        "prior_source_adsh", "prior_source_ddate", "prior_source_qtrs", "prior_source_value",
+        "company",
+        "cik",
+        "fiscal_year",
+        "fiscal_quarter",
+        "period_end",
+        "metric",
+        "value",
+        "unit",
+        "source_tag",
+        "taxonomy_version",
+        "source_adsh",
+        "source_ddate",
+        "source_qtrs",
+        "calculation_method",
+        "data_type",
+        "source_value",
+        "prior_source_adsh",
+        "prior_source_ddate",
+        "prior_source_qtrs",
+        "prior_source_value",
     }
     missing = required.difference(facts.columns)
     if missing:
@@ -190,14 +264,14 @@ def load_financial_data(
 
     create_schema(engine)
     companies_inserted = periods_inserted = facts_inserted = facts_updated = facts_unchanged = 0
+    facts_deleted = sources_deleted = periods_deleted = companies_deleted = 0
     with engine.begin() as connection:
         existing_companies = {
             row["cik"]: row["company"]
             for row in connection.execute(select(companies.c.cik, companies.c.company)).mappings()
         }
         company_records = [
-            {"cik": str(row.cik), "company": str(row.company)}
-            for row in company_rows.itertuples(index=False)
+            {"cik": str(row.cik), "company": str(row.company)} for row in company_rows.itertuples(index=False)
         ]
         new_companies = [row for row in company_records if row["cik"] not in existing_companies]
         if new_companies:
@@ -205,7 +279,9 @@ def load_financial_data(
             companies_inserted = len(new_companies)
         for record in company_records:
             if record["cik"] in existing_companies and existing_companies[record["cik"]] != record["company"]:
-                connection.execute(update(companies).where(companies.c.cik == record["cik"]).values(company=record["company"]))
+                connection.execute(
+                    update(companies).where(companies.c.cik == record["cik"]).values(company=record["company"])
+                )
 
         metric_records = [
             {"metric_code": code, "data_type": data_type, "description": description}
@@ -223,7 +299,10 @@ def load_financial_data(
             for row in connection.execute(select(financial_periods)).mappings()
         }
         new_periods = [
-            {key: _date_aware(record[key]) if key == "period_end" else _python_value(record[key]) for key in period_key_columns}
+            {
+                key: _date_aware(record[key]) if key == "period_end" else _python_value(record[key])
+                for key in period_key_columns
+            }
             for record in period_records
             if _period_key(record) not in existing_periods
         ]
@@ -240,8 +319,14 @@ def load_financial_data(
             for row in connection.execute(select(financial_facts)).mappings()
         }
         insert_records = []
+        desired_fact_keys: set[tuple[int, str]] = set()
         for row in facts.to_dict(orient="records"):
-            period_key = (str(row["cik"]), int(row["fiscal_year"]), str(row["fiscal_quarter"]), _date_aware(row["period_end"]))
+            period_key = (
+                str(row["cik"]),
+                int(row["fiscal_year"]),
+                str(row["fiscal_quarter"]),
+                _date_aware(row["period_end"]),
+            )
             period_id = period_ids[period_key]
             record = {
                 "financial_period_id": period_id,
@@ -257,10 +342,15 @@ def load_financial_data(
                 "data_type": str(row["data_type"]),
                 "source_value": _decimal(row["source_value"]),
                 "prior_source_adsh": None if _is_null(row["prior_source_adsh"]) else str(row["prior_source_adsh"]),
-                "prior_source_ddate": None if _is_null(row["prior_source_ddate"]) else _date_aware(row["prior_source_ddate"]),
+                "prior_source_ddate": None
+                if _is_null(row["prior_source_ddate"])
+                else _date_aware(row["prior_source_ddate"]),
                 "prior_source_qtrs": None if _is_null(row["prior_source_qtrs"]) else int(row["prior_source_qtrs"]),
-                "prior_source_value": _decimal(row["prior_source_value"]) if not _is_null(row["prior_source_value"]) else None,
+                "prior_source_value": _decimal(row["prior_source_value"])
+                if not _is_null(row["prior_source_value"])
+                else None,
             }
+            desired_fact_keys.add((period_id, record["metric_code"]))
             existing = existing_fact_rows.get((period_id, record["metric_code"]))
             if existing is None:
                 insert_records.append(record)
@@ -274,9 +364,7 @@ def load_financial_data(
                 facts_unchanged += 1
             else:
                 connection.execute(
-                    update(financial_facts)
-                    .where(financial_facts.c.id == existing["id"])
-                    .values(**record)
+                    update(financial_facts).where(financial_facts.c.id == existing["id"]).values(**record)
                 )
                 facts_updated += 1
         if insert_records:
@@ -285,17 +373,26 @@ def load_financial_data(
 
         fact_ids = {
             (row["financial_period_id"], row["metric_code"]): row["id"]
-            for row in connection.execute(select(financial_facts.c.id, financial_facts.c.financial_period_id, financial_facts.c.metric_code)).mappings()
+            for row in connection.execute(
+                select(financial_facts.c.id, financial_facts.c.financial_period_id, financial_facts.c.metric_code)
+            ).mappings()
         }
         source_records = []
         for row in facts.to_dict(orient="records"):
-            period_key = (str(row["cik"]), int(row["fiscal_year"]), str(row["fiscal_quarter"]), _date_aware(row["period_end"]))
+            period_key = (
+                str(row["cik"]),
+                int(row["fiscal_year"]),
+                str(row["fiscal_quarter"]),
+                _date_aware(row["period_end"]),
+            )
             fact_id = fact_ids[(period_ids[period_key], str(row["metric"]))]
             derived = str(row["calculation_method"]) == "ytd_difference"
             source_records.append(
                 {
                     "financial_fact_id": fact_id,
-                    "source_role": "current_ytd" if derived else ("instant" if row["data_type"] == "INSTANT" else "standalone"),
+                    "source_role": "current_ytd"
+                    if derived
+                    else ("instant" if row["data_type"] == "INSTANT" else "standalone"),
                     "source_adsh": str(row["source_adsh"]).split("|")[0],
                     "source_tag": str(row["source_tag"]),
                     "taxonomy_version": str(row["taxonomy_version"]),
@@ -335,17 +432,72 @@ def load_financial_data(
                 source_inserts.append(record)
             elif any(existing[key] != value for key, value in record.items()):
                 connection.execute(
-                    update(financial_fact_sources)
-                    .where(financial_fact_sources.c.id == existing["id"])
-                    .values(**record)
+                    update(financial_fact_sources).where(financial_fact_sources.c.id == existing["id"]).values(**record)
                 )
         if source_inserts:
             connection.execute(financial_fact_sources.insert(), source_inserts)
 
-    return LoadReport(companies_inserted, periods_inserted, facts_inserted, facts_updated, facts_unchanged)
+        if prune:
+            stale_fact_ids = [fact_id for key, fact_id in fact_ids.items() if key not in desired_fact_keys]
+            existing_fact_count = len(existing_fact_rows)
+            if existing_fact_count and len(stale_fact_ids) > max_delete_fraction * existing_fact_count:
+                raise UnsafeDeleteError(
+                    f"Load would delete {len(stale_fact_ids)} of {existing_fact_count} existing facts "
+                    f"(limit {max_delete_fraction:.0%}); check the source folders or pass a higher max_delete_fraction"
+                )
+            desired_source_keys = {(record["financial_fact_id"], record["source_role"]) for record in source_records}
+            stale_fact_set = set(stale_fact_ids)
+            stale_source_ids = [
+                row["id"]
+                for key, row in existing_sources.items()
+                if key not in desired_source_keys or key[0] in stale_fact_set
+            ]
+            sources_deleted = _delete_ids(connection, financial_fact_sources, stale_source_ids)
+            facts_deleted = _delete_ids(connection, financial_facts, stale_fact_ids)
+
+            desired_period_ids = {period_ids[_period_key(record)] for record in period_records}
+            referenced_period_ids = set(connection.execute(select(financial_facts.c.financial_period_id)).scalars())
+            stale_period_ids = [
+                period_id
+                for period_id in period_ids.values()
+                if period_id not in desired_period_ids and period_id not in referenced_period_ids
+            ]
+            periods_deleted = _delete_ids(connection, financial_periods, stale_period_ids)
+
+            desired_ciks = {record["cik"] for record in company_records}
+            ciks_with_periods = set(connection.execute(select(financial_periods.c.cik)).scalars())
+            stale_ciks = [cik for cik in existing_companies if cik not in desired_ciks and cik not in ciks_with_periods]
+            for start in range(0, len(stale_ciks), DELETE_CHUNK):
+                chunk = stale_ciks[start : start + DELETE_CHUNK]
+                companies_deleted += connection.execute(delete(companies).where(companies.c.cik.in_(chunk))).rowcount
+
+    return LoadReport(
+        companies_inserted,
+        periods_inserted,
+        facts_inserted,
+        facts_updated,
+        facts_unchanged,
+        facts_deleted,
+        sources_deleted,
+        periods_deleted,
+        companies_deleted,
+    )
+
+
+def _delete_ids(connection: Any, table: Table, ids: list[int]) -> int:
+    deleted = 0
+    for start in range(0, len(ids), DELETE_CHUNK):
+        chunk = ids[start : start + DELETE_CHUNK]
+        deleted += connection.execute(delete(table).where(table.c.id.in_(chunk))).rowcount
+    return deleted
 
 
 def validate_database_values(engine: Engine, facts: pd.DataFrame) -> list[dict[str, Any]]:
+    """Compare persisted values with the dataset in both directions.
+
+    Reports dataset rows that are missing or different in the database, and database rows the
+    dataset does not contain (``dataset_value`` is ``None`` for those).
+    """
     with engine.connect() as connection:
         rows = connection.execute(
             select(
@@ -358,11 +510,14 @@ def validate_database_values(engine: Engine, facts: pd.DataFrame) -> list[dict[s
             ).join(financial_facts, financial_facts.c.financial_period_id == financial_periods.c.id)
         ).mappings()
         database_values = {
-            (row["cik"], row["fiscal_year"], row["fiscal_quarter"], row["period_end"], row["metric_code"]): _decimal(row["value"])
+            (row["cik"], row["fiscal_year"], row["fiscal_quarter"], row["period_end"], row["metric_code"]): _decimal(
+                row["value"]
+            )
             for row in rows
         }
 
     mismatches = []
+    dataset_keys = set()
     for row in facts.to_dict(orient="records"):
         key = (
             str(row["cik"]),
@@ -371,10 +526,14 @@ def validate_database_values(engine: Engine, facts: pd.DataFrame) -> list[dict[s
             _date_aware(row["period_end"]),
             str(row["metric"]),
         )
+        dataset_keys.add(key)
         expected = _decimal(row["value"])
         actual = database_values.get(key)
         if actual != expected:
             mismatches.append({"key": key, "dataset_value": expected, "database_value": actual})
+    for key, actual in database_values.items():
+        if key not in dataset_keys:
+            mismatches.append({"key": key, "dataset_value": None, "database_value": actual})
     return mismatches
 
 

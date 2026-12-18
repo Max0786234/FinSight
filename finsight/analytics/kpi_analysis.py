@@ -1,14 +1,15 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Mapping
 
 import numpy as np
 import pandas as pd
 from sqlalchemy import text
 from sqlalchemy.engine import Engine
 
+from finsight.io import atomic_write_csv
 
 P3_VIEW_QUERIES = {
     "company_period_kpis": "company_period_kpi_comparison",
@@ -18,6 +19,20 @@ P3_VIEW_QUERIES = {
     "annual_trends": "annual_financial_trends",
     "time_series_inputs": "financial_time_series_inputs",
     "balance_sheet_inputs": "assets_liabilities_cash",
+    "financial_ratios": "financial_ratios",
+}
+
+# SQL views have no inherent row order; without an explicit ORDER BY the CSV order depends on the
+# query plan and can change between runs or PostgreSQL versions. Each key below is unique per row.
+P3_VIEW_ORDER = {
+    "company_period_kpis": "cik, period_end",
+    "company_kpi_observations": "cik, period_end, metric_code, unit",
+    "growth_analysis": "cik, period_end, metric_code, unit",
+    "variance_inputs": "cik, period_end, metric_code, unit",
+    "annual_trends": "cik, fiscal_year, metric_code, unit",
+    "time_series_inputs": "cik, period_end, metric_code, unit",
+    "balance_sheet_inputs": "cik, period_end, metric_code, unit",
+    "financial_ratios": "cik, period_end",
 }
 
 PERIOD_KEYS = ["company", "cik", "fiscal_year", "fiscal_quarter", "period_end"]
@@ -35,7 +50,7 @@ def load_p3_views(engine: Engine) -> dict[str, pd.DataFrame]:
     with engine.connect() as connection:
         return {
             output_name: pd.read_sql_query(
-                text(f"SELECT * FROM {view_name}"), connection
+                text(f"SELECT * FROM {view_name} ORDER BY {P3_VIEW_ORDER[output_name]}"), connection
             )
             for output_name, view_name in P3_VIEW_QUERIES.items()
         }
@@ -67,40 +82,29 @@ def build_kpi_outputs(inputs: Mapping[str, pd.DataFrame]) -> KPIAnalysisOutputs:
                 "yoy_direction": f"{metric.lower()}_yoy_direction",
             }
         )
-        profitability = profitability.merge(
-            growth_columns, on=PERIOD_KEYS, how="left", validate="one_to_one"
-        )
+        profitability = profitability.merge(growth_columns, on=PERIOD_KEYS, how="left", validate="one_to_one")
 
-        metric_variance = variance.loc[variance["metric_code"].eq(metric), PERIOD_KEYS + [
-            "variance_from_previous_quarter", "variance_from_prior_year"
-        ]].rename(
+        metric_variance = variance.loc[
+            variance["metric_code"].eq(metric),
+            PERIOD_KEYS + ["variance_from_previous_quarter", "variance_from_prior_year"],
+        ].rename(
             columns={
                 "variance_from_previous_quarter": f"{metric.lower()}_qoq_variance",
                 "variance_from_prior_year": f"{metric.lower()}_yoy_variance",
             }
         )
-        profitability = profitability.merge(
-            metric_variance, on=PERIOD_KEYS, how="left", validate="one_to_one"
-        )
+        profitability = profitability.merge(metric_variance, on=PERIOD_KEYS, how="left", validate="one_to_one")
 
     cash_flow = variance.loc[variance["metric_code"].isin(CASH_FLOW_METRICS)].copy()
-    cash_flow["qoq_direction"] = _direction(
-        cash_flow["change_pct_of_previous_quarter_magnitude"]
-    )
-    cash_flow["yoy_direction"] = _direction(
-        cash_flow["change_pct_of_prior_year_magnitude"]
-    )
+    cash_flow["qoq_direction"] = _direction(cash_flow["change_pct_of_previous_quarter_magnitude"])
+    cash_flow["yoy_direction"] = _direction(cash_flow["change_pct_of_prior_year_magnitude"])
 
-    cash_position = inputs["balance_sheet_inputs"].loc[
-        inputs["balance_sheet_inputs"]["metric_code"].eq("CASH")
-    ].copy()
+    cash_position = inputs["balance_sheet_inputs"].loc[inputs["balance_sheet_inputs"]["metric_code"].eq("CASH")].copy()
 
-    summary_order = observations.sort_values(
-        ["period_end", "fiscal_year", "fiscal_quarter"], kind="stable"
+    summary_order = observations.sort_values(["period_end", "fiscal_year", "fiscal_quarter"], kind="stable")
+    latest_summary = summary_order.drop_duplicates(["cik", "metric_code"], keep="last").rename(
+        columns={"period_end": "latest_period_end", "value": "latest_value"}
     )
-    latest_summary = summary_order.drop_duplicates(
-        ["cik", "metric_code"], keep="last"
-    ).rename(columns={"period_end": "latest_period_end", "value": "latest_value"})
 
     return KPIAnalysisOutputs(
         tables={
@@ -114,15 +118,15 @@ def build_kpi_outputs(inputs: Mapping[str, pd.DataFrame]) -> KPIAnalysisOutputs:
             "annual_trends": inputs["annual_trends"].copy(),
             "variance_inputs": variance,
             "time_series_inputs": inputs["time_series_inputs"].copy(),
+            "financial_ratios": inputs["financial_ratios"].copy(),
         }
     )
 
 
 def write_kpi_outputs(outputs: KPIAnalysisOutputs, output_dir: str | Path) -> None:
     target = Path(output_dir)
-    target.mkdir(parents=True, exist_ok=True)
     for name, frame in outputs.tables.items():
-        frame.to_csv(target / f"{name}.csv", index=False)
+        atomic_write_csv(frame, target / f"{name}.csv")
 
 
 def _direction(values: pd.Series) -> pd.Series:

@@ -60,6 +60,14 @@ LEFT JOIN financial_facts cash
   ON cash.financial_period_id = p.id AND cash.metric_code = 'CASH'
 WHERE p.fiscal_quarter IN ('Q1', 'Q2', 'Q3');
 
+-- Chronology rule (see docs/NVIDIA_PERIOD_MAPPING_DECISION.md): actual period_end is the only
+-- time key. SEC fiscal_year labels are not monotonic for every issuer, so they are never used to
+-- order periods or to find comparison baselines.
+--   QoQ baseline: the metric's immediately preceding observation, only if 70-110 days earlier
+--                 (a missing quarter is never skipped over).
+--   YoY baseline: the nearest earlier observation with the same SEC fiscal-quarter label that is
+--                 330-400 days earlier.
+-- These tolerances match finsight/analytics/ai_era.py, so SQL and Python share one definition.
 CREATE OR REPLACE VIEW financial_variance_inputs AS
 WITH flow_facts AS (
     SELECT c.company,
@@ -67,7 +75,6 @@ WITH flow_facts AS (
            p.fiscal_year,
            p.fiscal_quarter,
            p.period_end,
-           p.fiscal_year * 4 + CAST(SUBSTRING(p.fiscal_quarter FROM 2) AS INTEGER) AS fiscal_quarter_index,
            f.metric_code,
            f.value AS actual_value,
            f.unit,
@@ -79,22 +86,31 @@ WITH flow_facts AS (
     JOIN companies c ON c.cik = p.cik
     WHERE f.data_type = 'FLOW'
       AND p.fiscal_quarter IN ('Q1', 'Q2', 'Q3')
+), ordered AS (
+    SELECT flow_facts.*,
+           LAG(actual_value) OVER history AS previous_observation_value,
+           LAG(period_end) OVER history AS previous_observation_period_end
+    FROM flow_facts
+    WINDOW history AS (PARTITION BY cik, metric_code, unit ORDER BY period_end)
 ), comparisons AS (
-    SELECT current_fact.*,
-          previous_quarter.actual_value AS previous_fiscal_quarter_value,
-          previous_year.actual_value AS same_fiscal_quarter_prior_year_value
-    FROM flow_facts current_fact
-    LEFT JOIN flow_facts previous_quarter
-      ON previous_quarter.cik = current_fact.cik
-     AND previous_quarter.metric_code = current_fact.metric_code
-     AND previous_quarter.unit = current_fact.unit
-     AND previous_quarter.fiscal_quarter_index = current_fact.fiscal_quarter_index - 1
-    LEFT JOIN flow_facts previous_year
-      ON previous_year.cik = current_fact.cik
-     AND previous_year.metric_code = current_fact.metric_code
-     AND previous_year.unit = current_fact.unit
-     AND previous_year.fiscal_year = current_fact.fiscal_year - 1
-     AND previous_year.fiscal_quarter = current_fact.fiscal_quarter
+    SELECT ordered.*,
+           -- The casts keep every view column's type identical to the previous definition, so
+           -- CREATE OR REPLACE VIEW can update an existing database in place (CASE drops typmods).
+           CAST(CASE WHEN period_end - previous_observation_period_end BETWEEN 70 AND 110
+                     THEN previous_observation_value END AS NUMERIC(30, 6)) AS previous_fiscal_quarter_value,
+           prior_year.actual_value AS same_fiscal_quarter_prior_year_value
+    FROM ordered
+    LEFT JOIN LATERAL (
+        SELECT candidate.actual_value
+        FROM flow_facts candidate
+        WHERE candidate.cik = ordered.cik
+          AND candidate.metric_code = ordered.metric_code
+          AND candidate.unit = ordered.unit
+          AND candidate.fiscal_quarter = ordered.fiscal_quarter
+          AND candidate.period_end BETWEEN ordered.period_end - 400 AND ordered.period_end - 330
+        ORDER BY candidate.period_end DESC
+        LIMIT 1
+    ) prior_year ON TRUE
 )
 SELECT company,
        cik,
@@ -167,14 +183,15 @@ WHERE f.data_type = 'INSTANT'
    OR (f.data_type = 'FLOW' AND p.fiscal_quarter IN ('Q1', 'Q2', 'Q3'))
 GROUP BY c.company, p.cik, p.fiscal_year, f.metric_code, f.data_type, f.unit;
 
+-- Same chronology rule as financial_variance_inputs, applied to every metric (flows and instants).
+-- The trailing average is observation-based: up to four earlier observations ordered by period_end.
 CREATE OR REPLACE VIEW financial_time_series_inputs AS
-WITH ordered_facts AS (
+WITH observations AS (
     SELECT c.company,
            p.cik,
            p.fiscal_year,
            p.fiscal_quarter,
            p.period_end,
-           p.fiscal_year * 4 + CAST(SUBSTRING(p.fiscal_quarter FROM 2) AS INTEGER) AS fiscal_quarter_index,
            f.metric_code,
            f.data_type,
            f.value,
@@ -182,30 +199,18 @@ WITH ordered_facts AS (
            f.source_tag,
            f.taxonomy_version,
            f.source_adsh,
-           f.calculation_method,
-           LAG(f.value, 1) OVER history AS previous_observation_value,
-           LAG(p.fiscal_year * 4 + CAST(SUBSTRING(p.fiscal_quarter FROM 2) AS INTEGER), 1) OVER history
-               AS previous_observation_quarter_index,
-           LAG(f.value, 4) OVER history AS fourth_previous_observation_value,
-           LAG(p.fiscal_year * 4 + CAST(SUBSTRING(p.fiscal_quarter FROM 2) AS INTEGER), 4) OVER history
-               AS fourth_previous_observation_quarter_index,
-           COUNT(*) OVER (
-               PARTITION BY p.cik, f.metric_code, f.unit
-               ORDER BY p.fiscal_year, p.fiscal_quarter, p.period_end
-               ROWS BETWEEN 4 PRECEDING AND 1 PRECEDING
-           ) AS prior_observation_count,
-           AVG(f.value) OVER (
-               PARTITION BY p.cik, f.metric_code, f.unit
-               ORDER BY p.fiscal_year, p.fiscal_quarter, p.period_end
-               ROWS BETWEEN 4 PRECEDING AND 1 PRECEDING
-           ) AS prior_four_observation_average
+           f.calculation_method
     FROM financial_facts f
     JOIN financial_periods p ON p.id = f.financial_period_id
     JOIN companies c ON c.cik = p.cik
-    WINDOW history AS (
-        PARTITION BY p.cik, f.metric_code, f.unit
-        ORDER BY p.fiscal_year, p.fiscal_quarter, p.period_end
-    )
+), ordered AS (
+    SELECT observations.*,
+           LAG(value) OVER history AS previous_observation_value,
+           LAG(period_end) OVER history AS previous_observation_period_end,
+           COUNT(*) OVER (history ROWS BETWEEN 4 PRECEDING AND 1 PRECEDING) AS prior_observation_count,
+           AVG(value) OVER (history ROWS BETWEEN 4 PRECEDING AND 1 PRECEDING) AS prior_four_observation_average
+    FROM observations
+    WINDOW history AS (PARTITION BY cik, metric_code, unit ORDER BY period_end)
 )
 SELECT company,
        cik,
@@ -216,14 +221,79 @@ SELECT company,
        data_type,
        value,
        unit,
-       CASE WHEN previous_observation_quarter_index = fiscal_quarter_index - 1
+       CASE WHEN period_end - previous_observation_period_end BETWEEN 70 AND 110
             THEN previous_observation_value END AS previous_contiguous_quarter_value,
-       CASE WHEN fourth_previous_observation_quarter_index = fiscal_quarter_index - 4
-            THEN fourth_previous_observation_value END AS same_fiscal_quarter_prior_year_value,
+       CAST(prior_year.prior_year_value AS NUMERIC) AS same_fiscal_quarter_prior_year_value,
        prior_observation_count,
        prior_four_observation_average,
        source_tag,
        taxonomy_version,
        source_adsh,
        calculation_method
-FROM ordered_facts;
+FROM ordered
+LEFT JOIN LATERAL (
+    SELECT candidate.value AS prior_year_value
+    FROM observations candidate
+    WHERE candidate.cik = ordered.cik
+      AND candidate.metric_code = ordered.metric_code
+      AND candidate.unit = ordered.unit
+      AND candidate.fiscal_quarter = ordered.fiscal_quarter
+      AND candidate.period_end BETWEEN ordered.period_end - 400 AND ordered.period_end - 330
+    ORDER BY candidate.period_end DESC
+    LIMIT 1
+) prior_year ON TRUE;
+
+-- Ratios computable from the standardized metrics, one row per company fiscal period.
+--   free_cash_flow            = operating cash flow - capital expenditure. CapEx is the positive
+--                               cash paid (PaymentsToAcquire...), so it is subtracted. Both inputs
+--                               are quarterly amounts on the same basis (both reported or both YTD
+--                               derived); Q4 flows are never synthesized, so Q4 flow ratios are null.
+--   *_intensity_pct           = expense / revenue * 100
+--   liabilities_to_assets_pct = total liabilities / total assets * 100 (period-end balances)
+--   cash_to_liabilities_ratio = cash and equivalents / total liabilities
+-- A ratio is null when an input is missing, units differ, or the denominator is zero.
+CREATE OR REPLACE VIEW financial_ratios AS
+SELECT c.company,
+       p.cik,
+       p.fiscal_year,
+       p.fiscal_quarter,
+       p.period_end,
+       revenue.value AS revenue,
+       ocf.value AS operating_cash_flow,
+       capex.value AS capex,
+       rnd.value AS r_and_d,
+       assets.value AS total_assets,
+       liabilities.value AS total_liabilities,
+       cash.value AS cash,
+       CASE WHEN ocf.unit = capex.unit THEN ocf.value - capex.value END AS free_cash_flow,
+       CASE WHEN ocf.unit = capex.unit AND capex.unit = revenue.unit
+            THEN ROUND(100.0 * (ocf.value - capex.value) / NULLIF(revenue.value, 0), 4)
+       END AS free_cash_flow_margin_pct,
+       CASE WHEN rnd.unit = revenue.unit
+            THEN ROUND(100.0 * rnd.value / NULLIF(revenue.value, 0), 4)
+       END AS r_and_d_intensity_pct,
+       CASE WHEN capex.unit = revenue.unit
+            THEN ROUND(100.0 * capex.value / NULLIF(revenue.value, 0), 4)
+       END AS capex_intensity_pct,
+       CASE WHEN liabilities.unit = assets.unit
+            THEN ROUND(100.0 * liabilities.value / NULLIF(assets.value, 0), 4)
+       END AS liabilities_to_assets_pct,
+       CASE WHEN cash.unit = liabilities.unit
+            THEN ROUND(cash.value / NULLIF(liabilities.value, 0), 4)
+       END AS cash_to_liabilities_ratio
+FROM financial_periods p
+JOIN companies c ON c.cik = p.cik
+LEFT JOIN financial_facts revenue
+  ON revenue.financial_period_id = p.id AND revenue.metric_code = 'REVENUE'
+LEFT JOIN financial_facts ocf
+  ON ocf.financial_period_id = p.id AND ocf.metric_code = 'OPERATING_CASH_FLOW'
+LEFT JOIN financial_facts capex
+  ON capex.financial_period_id = p.id AND capex.metric_code = 'CAPEX'
+LEFT JOIN financial_facts rnd
+  ON rnd.financial_period_id = p.id AND rnd.metric_code = 'R_AND_D'
+LEFT JOIN financial_facts assets
+  ON assets.financial_period_id = p.id AND assets.metric_code = 'TOTAL_ASSETS'
+LEFT JOIN financial_facts liabilities
+  ON liabilities.financial_period_id = p.id AND liabilities.metric_code = 'TOTAL_LIABILITIES'
+LEFT JOIN financial_facts cash
+  ON cash.financial_period_id = p.id AND cash.metric_code = 'CASH';

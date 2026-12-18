@@ -1,10 +1,9 @@
 from __future__ import annotations
 
+from collections.abc import Iterable
 from pathlib import Path
-from typing import Any, Iterable
 
 import pandas as pd
-
 
 SEC_DATASET_DESCRIPTIONS = {
     "SUB": {

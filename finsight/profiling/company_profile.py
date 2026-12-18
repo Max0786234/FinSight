@@ -5,32 +5,36 @@ from pathlib import Path
 
 import pandas as pd
 
+from finsight.settings import load_company_universe
+
 ROOT = Path(__file__).resolve().parents[2]
 
-CANDIDATE_CIKS = {
-    "789019": "MICROSOFT CORP",
-    "320193": "APPLE INC",
-    "1018724": "AMAZON COM INC",
-    "1045810": "NVIDIA CORP",
-    "1652044": "ALPHABET INC.",
-    "1326801": "META PLATFORMS, INC.",
-    "50863": "INTEL CORP",
-    "1341439": "ORACLE CORP",
-    "858877": "CISCO SYSTEMS, INC.",
-    "1065280": "NETFLIX INC",
-    "1318605": "TESLA, INC.",
-    "804328": "QUALCOMM INC/DE",
-}
+# Backward-compatible alias: the universe is now configured in config/companies.toml.
+CANDIDATE_CIKS = load_company_universe()
 
 METRIC_PATTERNS = {
     "REVENUE": ["Revenue", "Revenues", "SalesRevenueNet", "NetSales", "SalesToCustomersNet"],
     "OPERATING_INCOME": ["OperatingIncome", "OperatingIncomeLoss", "IncomeFromOperations", "OperatingProfit"],
-    "NET_INCOME": ["NetIncome", "NetIncomeLoss", "NetIncomeLossAttributableToCommon", "NetIncomeLossAttributableToParent"],
+    "NET_INCOME": [
+        "NetIncome",
+        "NetIncomeLoss",
+        "NetIncomeLossAttributableToCommon",
+        "NetIncomeLossAttributableToParent",
+    ],
     "TOTAL_ASSETS": ["Assets", "TotalAssets", "AssetsCurrentAndNoncurrent"],
     "TOTAL_LIABILITIES": ["Liabilities", "TotalLiabilities", "LiabilitiesCurrent", "LiabilitiesAndStockholdersEquity"],
-    "CASH": ["CashAndCashEquivalents", "CashAndCashEquivalentsAtCarryingValue", "CashAndCashEquivalentsAndShortTermInvestments"],
+    "CASH": [
+        "CashAndCashEquivalents",
+        "CashAndCashEquivalentsAtCarryingValue",
+        "CashAndCashEquivalentsAndShortTermInvestments",
+    ],
     "OPERATING_CASH_FLOW": ["NetCashProvidedByUsedInOperatingActivities", "NetCashProvidedByOperatingActivities"],
-    "CAPEX": ["CapitalExpenditures", "CapitalExpenditure", "PaymentsToAcquirePropertyPlantAndEquipment", "AdditionsToPropertyPlantAndEquipment"],
+    "CAPEX": [
+        "CapitalExpenditures",
+        "CapitalExpenditure",
+        "PaymentsToAcquirePropertyPlantAndEquipment",
+        "AdditionsToPropertyPlantAndEquipment",
+    ],
     "R_AND_D": ["ResearchAndDevelopmentExpense", "ResearchAndDevelopment"],
 }
 
@@ -58,7 +62,9 @@ def load_all_submissions(root: Path) -> pd.DataFrame:
         rows.append(df)
 
     if not rows:
-        return pd.DataFrame(columns=["adsh", "cik", "name", "form", "period", "fy", "fp", "filed", "source_quarter", "period_num"])
+        return pd.DataFrame(
+            columns=["adsh", "cik", "name", "form", "period", "fy", "fp", "filed", "source_quarter", "period_num"]
+        )
 
     result = pd.concat(rows, ignore_index=True)
     result["cik"] = result["cik"].astype(str).str.strip()
@@ -85,10 +91,7 @@ def build_company_profile(root: Path) -> pd.DataFrame:
 
 def metric_tag_matches(raw_tag: str, patterns: list[str]) -> bool:
     tag_text = str(raw_tag)
-    for pattern in patterns:
-        if re.search(re.escape(pattern), tag_text, flags=re.IGNORECASE):
-            return True
-    return False
+    return any(re.search(re.escape(pattern), tag_text, flags=re.IGNORECASE) for pattern in patterns)
 
 
 def build_metric_coverage(root: Path, selected_ciks: dict[str, str]) -> pd.DataFrame:
@@ -126,7 +129,7 @@ def build_metric_coverage(root: Path, selected_ciks: dict[str, str]) -> pd.DataF
         merged["cik"] = merged["cik"].astype(str)
 
         for metric_name, patterns in METRIC_PATTERNS.items():
-            matches = merged[merged["tag"].apply(lambda tag: metric_tag_matches(tag, patterns))]
+            matches = merged[merged["tag"].apply(metric_tag_matches, args=(patterns,))]
             if matches.empty:
                 continue
 

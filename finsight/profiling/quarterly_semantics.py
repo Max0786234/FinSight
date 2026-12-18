@@ -1,10 +1,10 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 from decimal import Decimal, InvalidOperation
-from typing import Any, Mapping
+from typing import Any
 
 import pandas as pd
-
 
 FACT_IDENTITY = ["adsh", "tag", "version", "ddate", "qtrs", "uom", "segments", "coreg"]
 FILING_FACT_IDENTITY = [
@@ -44,9 +44,7 @@ def classify_fact_period(qtrs: Any, form: str, fp: str) -> str:
     return "unsupported"
 
 
-def derive_quarter_from_ytd(
-    current_ytd: Mapping[str, Any], previous_ytd: Mapping[str, Any]
-) -> dict[str, Any]:
+def derive_quarter_from_ytd(current_ytd: Mapping[str, Any], previous_ytd: Mapping[str, Any]) -> dict[str, Any]:
     """Derive Q2 or Q3 only from compatible consecutive YTD facts."""
     current_period_type = classify_fact_period(
         current_ytd.get("qtrs"), str(current_ytd.get("form")), str(current_ytd.get("fp"))

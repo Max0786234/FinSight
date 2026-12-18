@@ -1,0 +1,52 @@
+# FinSight company universe.
+# Each entry is an SEC registrant identified by its Central Index Key (CIK, no leading zeros)
+# and the display name used in every normalized output. Adding a company here is the only
+# change needed for ingestion, validation and the dashboard to include it.
+
+[[company]]
+cik = "789019"
+name = "MICROSOFT CORP"
+
+[[company]]
+cik = "320193"
+name = "APPLE INC"
+
+[[company]]
+cik = "1018724"
+name = "AMAZON COM INC"
+
+[[company]]
+cik = "1045810"
+name = "NVIDIA CORP"
+
+[[company]]
+cik = "1652044"
+name = "ALPHABET INC."
+
+[[company]]
+cik = "1326801"
+name = "META PLATFORMS, INC."
+
+[[company]]
+cik = "50863"
+name = "INTEL CORP"
+
+[[company]]
+cik = "1341439"
+name = "ORACLE CORP"
+
+[[company]]
+cik = "858877"
+name = "CISCO SYSTEMS, INC."
+
+[[company]]
+cik = "1065280"
+name = "NETFLIX INC"
+
+[[company]]
+cik = "1318605"
+name = "TESLA, INC."
+
+[[company]]
+cik = "804328"
+name = "QUALCOMM INC/DE"

@@ -1,13 +1,14 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from pathlib import Path
-from typing import Mapping
 
 import pandas as pd
 
+from finsight.io import atomic_write_csv
 
 AI_ERA_START = date(2023, 1, 1)
 AI_ERA_END = date(2026, 6, 30)
@@ -97,18 +98,14 @@ def build_ai_era_outputs(inputs: Mapping[str, pd.DataFrame]) -> AIEraAnalysisOut
     if missing:
         raise ValueError(f"Missing P4 input frames: {', '.join(sorted(missing))}")
 
-    observations, period_kpis = _normalize_inputs(
-        inputs["company_kpi_observations"], inputs["company_period_kpis"]
-    )
+    observations, period_kpis = _normalize_inputs(inputs["company_kpi_observations"], inputs["company_period_kpis"])
     periods = pd.concat(
         [observations[PERIOD_COLUMNS], period_kpis[PERIOD_COLUMNS]],
         ignore_index=True,
     ).drop_duplicates(PERIOD_COLUMNS)
     _validate_period_keys(periods, observations, period_kpis)
     panel = _build_panel(periods, observations, period_kpis)
-    in_window = panel.loc[
-        panel["period_end"].map(lambda value: AI_ERA_START <= value <= AI_ERA_END)
-    ].copy()
+    in_window = panel.loc[panel["period_end"].map(lambda value: AI_ERA_START <= value <= AI_ERA_END)].copy()
     if in_window.empty:
         raise ValueError("No P4 company periods fall inside the P6 observation window")
 
@@ -128,14 +125,11 @@ def build_ai_era_outputs(inputs: Mapping[str, pd.DataFrame]) -> AIEraAnalysisOut
 
 def write_ai_era_outputs(outputs: AIEraAnalysisOutputs, output_dir: str | Path) -> None:
     target = Path(output_dir)
-    target.mkdir(parents=True, exist_ok=True)
     for name, frame in outputs.tables.items():
-        frame.to_csv(target / f"{name}.csv", index=False)
+        atomic_write_csv(frame, target / f"{name}.csv")
 
 
-def _normalize_inputs(
-    observations: pd.DataFrame, period_kpis: pd.DataFrame
-) -> tuple[pd.DataFrame, pd.DataFrame]:
+def _normalize_inputs(observations: pd.DataFrame, period_kpis: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
     observation_columns = {
         *PERIOD_COLUMNS,
         "metric_code",
@@ -146,14 +140,9 @@ def _normalize_inputs(
     missing_observations = observation_columns.difference(observations.columns)
     missing_kpis = kpi_columns.difference(period_kpis.columns)
     if missing_observations:
-        raise ValueError(
-            "P4 observations are missing columns: "
-            + ", ".join(sorted(missing_observations))
-        )
+        raise ValueError("P4 observations are missing columns: " + ", ".join(sorted(missing_observations)))
     if missing_kpis:
-        raise ValueError(
-            "P4 period KPIs are missing columns: " + ", ".join(sorted(missing_kpis))
-        )
+        raise ValueError("P4 period KPIs are missing columns: " + ", ".join(sorted(missing_kpis)))
 
     observations = observations.copy()
     period_kpis = period_kpis.copy()
@@ -190,9 +179,7 @@ def _validate_period_keys(
         raise ValueError("A CIK maps to multiple company names in P4 period KPIs")
     period_keys = set(map(tuple, periods[PERIOD_COLUMNS].itertuples(index=False, name=None)))
     unmatched_kpis = [
-        key
-        for key in period_kpis[PERIOD_COLUMNS].itertuples(index=False, name=None)
-        if key not in period_keys
+        key for key in period_kpis[PERIOD_COLUMNS].itertuples(index=False, name=None) if key not in period_keys
     ]
     if unmatched_kpis:
         raise ValueError("P4 period KPIs contain periods absent from P4 observations")
@@ -216,10 +203,7 @@ def _build_panel(
         ].rename(
             columns={
                 "value": output_column,
-                **{
-                    source_column: f"{output_column}_{source_column}"
-                    for source_column in SOURCE_COLUMNS
-                },
+                **{source_column: f"{output_column}_{source_column}" for source_column in SOURCE_COLUMNS},
             }
         )
         panel = panel.merge(
@@ -250,45 +234,21 @@ def _build_growth_analysis(panel: pd.DataFrame) -> pd.DataFrame:
                 yoy = _change_values(actual, yoy_baseline, metric_type)
                 source_prefix = FLOW_METRICS.get(metric_code)
                 is_margin = metric_type == "MARGIN"
-                numerator_prefix = (
-                    "operating_income"
-                    if metric_code == "OPERATING_MARGIN_PCT"
-                    else "net_income"
-                )
+                numerator_prefix = "operating_income" if metric_code == "OPERATING_MARGIN_PCT" else "net_income"
                 records.append(
                     {
                         **{column: row[column] for column in PERIOD_COLUMNS},
                         "metric_code": metric_code,
                         "metric_type": metric_type,
                         "actual_value": actual,
-                        "unit": (
-                            "percentage"
-                            if is_margin
-                            else row.get(f"{source_prefix}_unit")
-                        ),
-                        "change_unit": (
-                            "percentage_points"
-                            if is_margin
-                            else row.get(f"{source_prefix}_unit")
-                        ),
-                        "source_adsh": (
-                            None if is_margin else row.get(f"{source_prefix}_source_adsh")
-                        ),
-                        "source_tag": (
-                            None if is_margin else row.get(f"{source_prefix}_source_tag")
-                        ),
-                        "taxonomy_version": (
-                            None if is_margin else row.get(f"{source_prefix}_taxonomy_version")
-                        ),
-                        "calculation_method": (
-                            None if is_margin else row.get(f"{source_prefix}_calculation_method")
-                        ),
-                        "numerator_source_adsh": (
-                            row.get(f"{numerator_prefix}_source_adsh") if is_margin else None
-                        ),
-                        "denominator_source_adsh": (
-                            row.get("revenue_source_adsh") if is_margin else None
-                        ),
+                        "unit": ("percentage" if is_margin else row.get(f"{source_prefix}_unit")),
+                        "change_unit": ("percentage_points" if is_margin else row.get(f"{source_prefix}_unit")),
+                        "source_adsh": (None if is_margin else row.get(f"{source_prefix}_source_adsh")),
+                        "source_tag": (None if is_margin else row.get(f"{source_prefix}_source_tag")),
+                        "taxonomy_version": (None if is_margin else row.get(f"{source_prefix}_taxonomy_version")),
+                        "calculation_method": (None if is_margin else row.get(f"{source_prefix}_calculation_method")),
+                        "numerator_source_adsh": (row.get(f"{numerator_prefix}_source_adsh") if is_margin else None),
+                        "denominator_source_adsh": (row.get("revenue_source_adsh") if is_margin else None),
                         "qoq_baseline_period_end": qoq_baseline[0],
                         "qoq_baseline_value": qoq_baseline[1],
                         "qoq_change": qoq[0],
@@ -301,9 +261,11 @@ def _build_growth_analysis(panel: pd.DataFrame) -> pd.DataFrame:
                         "yoy_change_pp": yoy[2],
                     }
                 )
-    return pd.DataFrame.from_records(records, columns=GROWTH_COLUMNS).sort_values(
-        ["cik", "period_end", "metric_code"], kind="mergesort"
-    ).reset_index(drop=True)
+    return (
+        pd.DataFrame.from_records(records, columns=GROWTH_COLUMNS)
+        .sort_values(["cik", "period_end", "metric_code"], kind="mergesort")
+        .reset_index(drop=True)
+    )
 
 
 def _quarter_baseline(
@@ -325,10 +287,7 @@ def _year_baseline(
     current = rows[position]
     for previous in reversed(rows[:position]):
         gap = (current["period_end"] - previous["period_end"]).days
-        if (
-            previous["fiscal_quarter"] == current["fiscal_quarter"]
-            and MIN_YEAR_GAP_DAYS <= gap <= MAX_YEAR_GAP_DAYS
-        ):
+        if previous["fiscal_quarter"] == current["fiscal_quarter"] and MIN_YEAR_GAP_DAYS <= gap <= MAX_YEAR_GAP_DAYS:
             return previous["period_end"], previous.get(value_column)
     return None, None
 
@@ -350,9 +309,7 @@ def _change_values(
     return change, percentage, None
 
 
-def _build_profitability_analysis(
-    trajectories: pd.DataFrame, growth: pd.DataFrame
-) -> pd.DataFrame:
+def _build_profitability_analysis(trajectories: pd.DataFrame, growth: pd.DataFrame) -> pd.DataFrame:
     keys = PERIOD_COLUMNS
     profitability_columns = [
         "revenue",
@@ -368,20 +325,17 @@ def _build_profitability_analysis(
         "NET_INCOME": "net_income",
     }.items():
         columns = _comparison_output_columns(output_column, "pct")
-        source = growth.loc[growth["metric_code"].eq(metric_code), keys + [
-            "qoq_change", "qoq_change_pct", "yoy_change", "yoy_change_pct"
-        ]].rename(columns=columns)
-        profitability = profitability.merge(
-            source, on=keys, how="left", validate="one_to_one"
-        )
+        source = growth.loc[
+            growth["metric_code"].eq(metric_code),
+            keys + ["qoq_change", "qoq_change_pct", "yoy_change", "yoy_change_pct"],
+        ].rename(columns=columns)
+        profitability = profitability.merge(source, on=keys, how="left", validate="one_to_one")
     for metric_code, output_column in MARGIN_METRICS.items():
         columns = _comparison_output_columns(output_column.removesuffix("_pct"), "pp")
-        source = growth.loc[growth["metric_code"].eq(metric_code), keys + [
-            "qoq_change_pp", "yoy_change_pp"
-        ]].rename(columns=columns)
-        profitability = profitability.merge(
-            source, on=keys, how="left", validate="one_to_one"
+        source = growth.loc[growth["metric_code"].eq(metric_code), keys + ["qoq_change_pp", "yoy_change_pp"]].rename(
+            columns=columns
         )
+        profitability = profitability.merge(source, on=keys, how="left", validate="one_to_one")
     return profitability.sort_values(["cik", "period_end"], kind="mergesort").reset_index(drop=True)
 
 
@@ -396,13 +350,11 @@ def _comparison_output_columns(prefix: str, suffix: str) -> dict[str, str]:
     }
 
 
-def _build_cross_company_summary(
-    trajectories: pd.DataFrame, growth: pd.DataFrame
-) -> pd.DataFrame:
+def _build_cross_company_summary(trajectories: pd.DataFrame, growth: pd.DataFrame) -> pd.DataFrame:
     period_cells = len(trajectories)
     company_count = trajectories["cik"].nunique()
     records = []
-    for metric_code, value_column in ANALYSIS_METRICS.items():
+    for metric_code in ANALYSIS_METRICS:
         metric_rows = growth.loc[growth["metric_code"].eq(metric_code)]
         observed = metric_rows.loc[metric_rows["actual_value"].notna()]
         endpoint_pct: list[Decimal] = []
@@ -428,34 +380,20 @@ def _build_cross_company_summary(
                 "companies_with_comparable_endpoints": len(endpoint_pp if is_margin else endpoint_pct),
                 "period_cells": period_cells,
                 "observed_values": len(observed),
-                "coverage_pct": _quantize(
-                    Decimal(len(observed) * 100) / Decimal(period_cells)
-                ),
-                "median_company_beginning_to_end_change_pct": (
-                    None if is_margin else _median_decimal(endpoint_pct)
-                ),
-                "median_company_beginning_to_end_change_pp": (
-                    _median_decimal(endpoint_pp) if is_margin else None
-                ),
+                "coverage_pct": _quantize(Decimal(len(observed) * 100) / Decimal(period_cells)),
+                "median_company_beginning_to_end_change_pct": (None if is_margin else _median_decimal(endpoint_pct)),
+                "median_company_beginning_to_end_change_pp": (_median_decimal(endpoint_pp) if is_margin else None),
                 "median_qoq_change_pct": (
-                    None
-                    if is_margin
-                    else _median_decimal(metric_rows["qoq_change_pct"].dropna().tolist())
+                    None if is_margin else _median_decimal(metric_rows["qoq_change_pct"].dropna().tolist())
                 ),
                 "median_qoq_change_pp": (
-                    _median_decimal(metric_rows["qoq_change_pp"].dropna().tolist())
-                    if is_margin
-                    else None
+                    _median_decimal(metric_rows["qoq_change_pp"].dropna().tolist()) if is_margin else None
                 ),
                 "median_yoy_change_pct": (
-                    None
-                    if is_margin
-                    else _median_decimal(metric_rows["yoy_change_pct"].dropna().tolist())
+                    None if is_margin else _median_decimal(metric_rows["yoy_change_pct"].dropna().tolist())
                 ),
                 "median_yoy_change_pp": (
-                    _median_decimal(metric_rows["yoy_change_pp"].dropna().tolist())
-                    if is_margin
-                    else None
+                    _median_decimal(metric_rows["yoy_change_pp"].dropna().tolist()) if is_margin else None
                 ),
             }
         )
