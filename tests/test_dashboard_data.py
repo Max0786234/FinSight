@@ -140,16 +140,17 @@ def test_all_sidebar_navigation_destinations_render(dashboard_env):
 
 
 @pytest.mark.artifacts
-def test_dark_mode_toggle_persists_and_updates_theme_styles(dashboard_env):
+def test_dark_mode_is_default_and_light_mode_toggle_persists(dashboard_env):
     app = AppTest.from_file(str(ROOT / "app.py"), default_timeout=30).run()
-    assert any("#f7f8fa" in item.value for item in app.markdown)
+    assert app.toggle[0].value is True
+    assert any("#0a0e16" in item.value for item in app.markdown)
 
-    app.toggle[0].set_value(True)
+    app.toggle[0].set_value(False)
     app.run()
 
-    assert app.toggle[0].value is True
-    assert any("#0b1220" in item.value for item in app.markdown)
-    assert any("#111827" in item.value for item in app.markdown)
+    assert app.toggle[0].value is False
+    assert any("#f5f7fb" in item.value for item in app.markdown)
+    assert not any("#0a0e16" in item.value for item in app.markdown)
 
 
 @pytest.mark.artifacts

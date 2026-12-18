@@ -46,93 +46,229 @@ AI_METRICS = {
 }
 THEMES = {
     "light": {
-        "background": "#f7f8fa",
+        "background": "#f5f7fb",
         "surface": "#ffffff",
-        "sidebar": "#f0f2f5",
-        "text": "#111827",
-        "muted": "#667085",
-        "accent": "#486581",
-        "accent_soft": "#e8edf2",
-        "border": "#e4e7ec",
-        "grid": "#e9edf2",
-        "positive": "#3f765b",
-        "warning_bg": "#fbf2df",
-        "warning_text": "#694f1e",
-        "palette": ["#486581", "#a15c52", "#a17b43", "#557761", "#69768c", "#7b91a6"],
+        "surface_2": "#f8fafc",
+        "sidebar": "#ffffff",
+        "text": "#0f172a",
+        "muted": "#5b6474",
+        "accent": "#2563eb",
+        "accent_soft": "#e8effd",
+        "border": "#e3e8ef",
+        "grid": "#eef1f5",
+        "axis": "#c5ccd6",
+        "positive": "#15803d",
+        "warning_bg": "#fdf6e3",
+        "warning_text": "#7a5a12",
+        "shadow": "0 1px 2px rgba(15, 23, 42, 0.06), 0 1px 3px rgba(15, 23, 42, 0.04)",
+        # Validated categorical order (fixed, never cycled past eight series).
+        "palette": ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"],
     },
     "dark": {
-        "background": "#0b1220",
-        "surface": "#111827",
-        "sidebar": "#101a2b",
-        "text": "#f8fafc",
-        "muted": "#98a2b3",
-        "accent": "#7c9ab8",
-        "accent_soft": "#1d2b3f",
-        "border": "#263244",
-        "grid": "#263244",
-        "positive": "#86ad96",
-        "warning_bg": "#382f22",
-        "warning_text": "#e7c98a",
-        "palette": ["#7c9ab8", "#c07a70", "#c09b62", "#7fa188", "#9aa5bc", "#87a4bf"],
+        "background": "#0a0e16",
+        "surface": "#111723",
+        "surface_2": "#151c2a",
+        "sidebar": "#0d121c",
+        "text": "#e8ecf3",
+        "muted": "#8a94a6",
+        "accent": "#4f8ff7",
+        "accent_soft": "#16233a",
+        "border": "#1f2836",
+        "grid": "#1b2330",
+        "axis": "#344054",
+        "positive": "#53c556",
+        "warning_bg": "#2a2414",
+        "warning_text": "#e9c77b",
+        "shadow": "0 1px 2px rgba(0, 0, 0, 0.35), 0 8px 24px rgba(0, 0, 0, 0.18)",
+        # Same hues stepped for the dark surface; validated against #111723.
+        "palette": ["#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#9887ef", "#eb6263"],
     },
+}
+MAX_SERIES = len(THEMES["dark"]["palette"])
+FONT_STACK = 'Inter, "Segoe UI", system-ui, -apple-system, sans-serif'
+PAGE_ICONS = {
+    "Home": ":material/space_dashboard:",
+    "Company Analysis": ":material/apartment:",
+    "Financial Performance": ":material/monitoring:",
+    "Cash Flow": ":material/payments:",
+    "AI-Era Analysis": ":material/auto_graph:",
+    "Data Explorer": ":material/table_view:",
+    "Fact Provenance": ":material/fact_check:",
+    "Data Quality": ":material/verified:",
+    "Methodology": ":material/menu_book:",
+    "About FinSight": ":material/info:",
 }
 
 
-st.set_page_config(page_title="FinSight | Financial Intelligence", page_icon="F", layout="wide")
-st.session_state.setdefault("dark_mode", False)
+st.set_page_config(page_title="FinSight | Financial Intelligence", page_icon=":material/insights:", layout="wide")
+st.session_state.setdefault("dark_mode", True)
+
+
+def _active_theme() -> Mapping[str, object]:
+    return THEMES["dark" if st.session_state.get("dark_mode", True) else "light"]
 
 
 def _apply_theme(theme: Mapping[str, object]) -> None:
+    t = theme
     st.markdown(
         f"""
         <style>
           :root {{ color-scheme: {"dark" if st.session_state["dark_mode"] else "light"}; }}
-          .stApp, [data-testid="stAppViewContainer"], [data-testid="stMain"] {{ background: {theme["background"]}; color: {theme["text"]}; }}
-          header[data-testid="stHeader"] {{ height: 2.7rem; background: {theme["background"]}; }}
-          [data-testid="stToolbar"], .stDeployButton, #MainMenu, footer {{ visibility: hidden; display: none; }}
-          section[data-testid="stSidebar"] {{ width: 258px !important; min-width: 258px !important; background: {theme["sidebar"]}; border-right: 1px solid {theme["border"]}; }}
-          [data-testid="stSidebar"] [data-testid="stVerticalBlock"] {{ gap: 0.38rem; }}
-          .block-container {{ width: min(100% - 3rem, 1340px); max-width: 1340px; margin-inline: auto; padding: 0.65rem 0 2.5rem; }}
-          h1, h2, h3, h4, p, li, label, [data-testid="stWidgetLabel"] {{ color: {theme["text"]}; letter-spacing: 0; }}
-          h1 {{ font-size: 1.8rem; line-height: 1.2; margin: 0.2rem 0 0.35rem; }}
-          h2 {{ font-size: 1.2rem; line-height: 1.3; margin: 0; }}
-          h3 {{ font-size: 0.95rem; line-height: 1.35; margin: 0; }}
-          [data-testid="stSubheader"] {{ margin: 1.35rem 0 0.7rem; }}
-          .finsight-kicker {{ color: {theme["muted"]}; font-size: 0.68rem; font-weight: 700; text-transform: uppercase; margin-bottom: 0.35rem; }}
-          .finsight-subtitle {{ color: {theme["muted"]}; font-size: 0.92rem; margin: 0 0 0.9rem; }}
-          .finsight-small {{ color: {theme["muted"]}; font-size: 0.78rem; line-height: 1.45; margin: 0.3rem 0 0.55rem; }}
-          .fs-rule {{ border: 0; border-top: 1px solid {theme["border"]}; margin: 0.85rem 0; }}
-          .fs-topbar {{ display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 42px; border-bottom: 1px solid {theme["border"]}; margin-bottom: 1.2rem; color: {theme["muted"]}; font-size: 0.72rem; font-weight: 650; letter-spacing: 0; text-transform: uppercase; }}
-          .fs-topbar-context {{ color: {theme["muted"]}; font-size: 0.76rem; text-align: right; }}
-          .fs-panel {{ background: {theme["surface"]}; border: 1px solid {theme["border"]}; border-radius: 8px; padding: 1rem 1.1rem 0.8rem; min-width: 0; height: 100%; }}
-          .fs-panel-title {{ color: {theme["text"]}; font-size: 0.88rem; font-weight: 650; margin: 0 0 0.15rem; }}
-          .fs-panel-detail {{ color: {theme["muted"]}; font-size: 0.73rem; line-height: 1.4; margin: 0 0 0.55rem; }}
-          .fs-flow-arrow {{ color: {theme["accent"]}; text-align: center; font-size: 1rem; line-height: 1; margin: 0.25rem 0; }}
-          [data-testid="stMetric"] {{ background: {theme["surface"]}; border: 1px solid {theme["border"]}; border-radius: 6px; padding: 0.55rem 0.75rem; min-height: 84px; display: flex; flex-direction: column; justify-content: center; }}
-          [data-testid="stMetricLabel"] p {{ color: {theme["muted"]}; font-size: 0.7rem; }}
-          [data-testid="stMetricValue"] {{ color: {theme["text"]}; font-size: 1.3rem; }}
-          [data-testid="stVerticalBlockBorderWrapper"] {{ border-color: {theme["border"]}; border-radius: 8px; background: {theme["surface"]}; }}
-          [data-baseweb="select"] > div, [data-baseweb="input"] > div, [data-testid="stDateInput"] input {{ background: {theme["surface"]}; color: {theme["text"]}; border-color: {theme["border"]}; }}
-          [data-baseweb="popover"] {{ background: {theme["surface"]}; }}
-          [data-testid="stAlert"] {{ background: {theme["warning_bg"]}; color: {theme["warning_text"]}; border: 1px solid {theme["border"]}; }}
-          .stButton > button {{ border-radius: 5px; border-color: transparent; color: {theme["text"]}; background: transparent; text-align: left; padding: 0.35rem 0.6rem; min-height: 2rem; font-size: 0.84rem; }}
-          .stButton > button:hover {{ border-color: {theme["border"]}; color: {theme["accent"]}; background: {theme["accent_soft"]}; }}
-          .stButton > button[kind="primary"] {{ color: {theme["text"]}; background: {theme["accent_soft"]}; border-left: 3px solid {theme["accent"]}; font-weight: 650; }}
-          [data-testid="stDataFrame"] {{ border: 1px solid {theme["border"]}; border-radius: 6px; }}
-          [data-testid="stPlotlyChart"] {{ border-radius: 5px; }}
-          [data-testid="stExpander"] {{ border-color: {theme["border"]}; }}
-          [data-testid="stCaptionContainer"] {{ color: {theme["muted"]}; }}
-          .fs-table-wrap {{ max-height: 34rem; overflow: auto; border: 1px solid {theme["border"]}; border-radius: 6px; background: {theme["surface"]}; }}
-          table.fs-table {{ width: 100%; border-collapse: collapse; color: {theme["text"]}; font-size: 0.78rem; }}
-          .fs-table th {{ position: sticky; top: 0; z-index: 1; text-align: left; background: {theme["sidebar"]}; color: {theme["text"]}; font-weight: 650; }}
-          .fs-table th, .fs-table td {{ padding: 0.48rem 0.62rem; border-bottom: 1px solid {theme["border"]}; white-space: nowrap; }}
-          .fs-table tr:nth-child(even) td {{ background: {theme["background"]}; }}
-          .fs-card-title {{ font-weight: 650; margin-bottom: 0.3rem; }}
-          @media (max-width: 1000px) {{ .block-container {{ width: min(100% - 2rem, 100%); }} section[data-testid="stSidebar"] {{ width: 230px !important; min-width: 230px !important; }} }}
-          @media (max-width: 760px) {{ .block-container {{ width: calc(100% - 1.4rem); padding: 0.45rem 0 1.5rem; }} h1 {{ font-size: 1.55rem; }} [data-testid="stMetricValue"] {{ font-size: 1.08rem; }} .fs-panel {{ padding: 0.75rem; }} }}
+          html, body, .stApp, button, input, textarea, select {{ font-family: {FONT_STACK}; }}
+          .stApp, [data-testid="stAppViewContainer"], [data-testid="stMain"] {{ background: {t["background"]}; color: {t["text"]}; }}
+          header[data-testid="stHeader"] {{ height: 0; background: transparent; }}
+          [data-testid="stToolbar"], .stDeployButton, #MainMenu, footer, [data-testid="stHeaderActionElements"] {{ display: none !important; }}
+          .block-container {{ width: min(100% - 3rem, 1360px); max-width: 1360px; margin-inline: auto; padding: 1.1rem 0 3rem; }}
+
+          /* Typography */
+          h1, h2, h3, h4, p, li, label, span, [data-testid="stWidgetLabel"] {{ color: {t["text"]}; letter-spacing: 0; }}
+          h1 {{ font-size: 1.85rem; font-weight: 700; line-height: 1.2; margin: 0.1rem 0 0.3rem; letter-spacing: -0.01em; }}
+          [data-testid="stHeading"] h3 {{ font-size: 1.02rem; font-weight: 650; margin: 1.6rem 0 0.65rem; padding-left: 0.65rem; border-left: 3px solid {t["accent"]}; line-height: 1.3; }}
+          [data-testid="stWidgetLabel"] p {{ color: {t["muted"]}; font-size: 0.74rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }}
+          [data-testid="stMarkdownContainer"] .finsight-kicker, [data-testid="stMarkdownContainer"] p.finsight-kicker {{ color: {t["accent"]}; font-size: 0.7rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; margin: 0 0 0.25rem; }}
+          [data-testid="stMarkdownContainer"] .finsight-subtitle, [data-testid="stMarkdownContainer"] p.finsight-subtitle {{ color: {t["muted"]}; font-size: 0.95rem; margin: 0 0 1.1rem; max-width: 95ch; }}
+          [data-testid="stMarkdownContainer"] .finsight-small, [data-testid="stMarkdownContainer"] p.finsight-small {{ color: {t["muted"]}; font-size: 0.8rem; line-height: 1.5; margin: 0.3rem 0 0.55rem; }}
+          [data-testid="stCaptionContainer"], [data-testid="stCaptionContainer"] p {{ color: {t["muted"]}; }}
+          a {{ color: {t["accent"]}; }}
+
+          /* Top bar */
+          .fs-topbar {{ display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 44px; border-bottom: 1px solid {t["border"]}; margin-bottom: 1.3rem; }}
+          .fs-crumb {{ color: {t["muted"]}; font-size: 0.78rem; font-weight: 600; }}
+          .fs-crumb b {{ color: {t["text"]}; font-weight: 650; }}
+          .fs-chips {{ display: flex; gap: 0.4rem; flex-wrap: wrap; justify-content: flex-end; }}
+          .fs-chip {{ display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.2rem 0.6rem; border: 1px solid {t["border"]}; border-radius: 999px; background: {t["surface"]}; color: {t["muted"]}; font-size: 0.72rem; font-weight: 600; white-space: nowrap; }}
+          .fs-dot {{ width: 6px; height: 6px; border-radius: 50%; background: {t["positive"]}; display: inline-block; }}
+
+          /* Sidebar */
+          section[data-testid="stSidebar"] {{ width: 264px !important; min-width: 264px !important; background: {t["sidebar"]}; border-right: 1px solid {t["border"]}; }}
+          section[data-testid="stSidebar"] [data-testid="stVerticalBlock"] {{ gap: 0.15rem; }}
+          .fs-brand {{ display: flex; align-items: center; gap: 0.7rem; padding: 0.2rem 0.25rem 1rem; margin-bottom: 0.4rem; border-bottom: 1px solid {t["border"]}; }}
+          .fs-logo {{ width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center; font-weight: 800; color: #fff; background: linear-gradient(135deg, {t["accent"]}, #7c5cff); box-shadow: {t["shadow"]}; }}
+          .fs-brand-name {{ color: {t["text"]}; font-weight: 750; font-size: 1.02rem; line-height: 1.1; }}
+          .fs-brand-sub {{ color: {t["muted"]}; font-size: 0.72rem; }}
+          [data-testid="stMarkdownContainer"] .fs-nav-group, [data-testid="stMarkdownContainer"] p.fs-nav-group {{ color: {t["muted"]}; font-size: 0.66rem; font-weight: 700; letter-spacing: 0.09em; text-transform: uppercase; margin: 1rem 0 0.7rem 0.55rem; line-height: 1.2; }}
+          section[data-testid="stSidebar"] .stButton > button {{ justify-content: flex-start; gap: 0.55rem; border: 0; border-radius: 8px; background: transparent; color: {t["muted"]}; padding: 0.42rem 0.65rem; min-height: 2.15rem; font-size: 0.86rem; font-weight: 550; box-shadow: none; }}
+          section[data-testid="stSidebar"] .stButton > button p {{ color: inherit; font-size: 0.86rem; text-align: left; }}
+          section[data-testid="stSidebar"] .stButton > button > div {{ width: 100%; justify-content: flex-start; }}
+          section[data-testid="stSidebar"] .stButton > button > div > span {{ display: flex; align-items: center; gap: 0.6rem; }}
+          section[data-testid="stSidebar"] .stButton > button:hover {{ background: {t["accent_soft"]}; color: {t["text"]}; }}
+          section[data-testid="stSidebar"] .stButton > button[kind="primary"] {{ background: {t["accent_soft"]}; color: {t["accent"]}; font-weight: 650; box-shadow: inset 3px 0 0 {t["accent"]}; }}
+          .fs-side-card {{ margin-top: 1.1rem; padding: 0.8rem 0.9rem; border: 1px solid {t["border"]}; border-radius: 10px; background: {t["surface"]}; }}
+          .fs-side-card .fs-side-title {{ color: {t["muted"]}; font-size: 0.66rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; margin-bottom: 0.45rem; }}
+          .fs-side-row {{ display: flex; justify-content: space-between; color: {t["muted"]}; font-size: 0.78rem; padding: 0.14rem 0; }}
+          .fs-side-row b {{ color: {t["text"]}; font-weight: 650; font-variant-numeric: tabular-nums; }}
+
+          /* Content buttons */
+          [data-testid="stMain"] .stButton > button {{ border: 1px solid {t["border"]}; border-radius: 8px; background: {t["surface_2"]}; color: {t["text"]}; font-size: 0.82rem; font-weight: 600; padding: 0.3rem 0.85rem; }}
+          [data-testid="stMain"] .stButton > button:hover {{ border-color: {t["accent"]}; color: {t["accent"]}; }}
+
+          /* Cards, KPIs, panels */
+          [data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] :is(.fs-panel-title, .fs-card-title)) {{ background: {t["surface"]}; border: 1px solid {t["border"]} !important; border-radius: 12px; box-shadow: {t["shadow"]}; }}
+          [data-testid="stMetric"] {{ position: relative; background: {t["surface"]}; border: 1px solid {t["border"]}; border-radius: 12px; padding: 0.85rem 1rem 0.8rem 1.1rem; min-height: 92px; box-shadow: {t["shadow"]}; }}
+          [data-testid="stMetric"]::before {{ content: ""; position: absolute; left: 0; top: 14px; bottom: 14px; width: 3px; border-radius: 0 3px 3px 0; background: {t["accent"]}; }}
+          [data-testid="stMetricLabel"] p {{ color: {t["muted"]}; font-size: 0.7rem; font-weight: 650; text-transform: uppercase; letter-spacing: 0.05em; }}
+          [data-testid="stMetricValue"] {{ color: {t["text"]}; font-size: 1.5rem; font-weight: 700; font-variant-numeric: tabular-nums; }}
+          [data-testid="stMarkdownContainer"] .fs-panel-title, [data-testid="stMarkdownContainer"] p.fs-panel-title {{ color: {t["text"]}; font-size: 0.95rem; font-weight: 650; margin: 0 0 0.15rem; }}
+          [data-testid="stMarkdownContainer"] .fs-panel-detail, [data-testid="stMarkdownContainer"] p.fs-panel-detail {{ color: {t["muted"]}; font-size: 0.82rem; line-height: 1.45; margin: 0 0 0.7rem; }}
+          [data-testid="stMarkdownContainer"] .fs-card-title, [data-testid="stMarkdownContainer"] p.fs-card-title {{ font-weight: 650; margin-bottom: 0.3rem; color: {t["text"]}; }}
+
+          /* Pipeline and notes grids (Home) */
+          .fs-grid {{ display: grid; gap: 0.75rem; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); margin: 0.2rem 0 0.6rem; }}
+          .fs-step, .fs-note {{ background: {t["surface"]}; border: 1px solid {t["border"]}; border-radius: 12px; padding: 0.85rem 0.9rem; box-shadow: {t["shadow"]}; }}
+          .fs-step-n {{ color: {t["accent"]}; font-size: 0.7rem; font-weight: 750; letter-spacing: 0.06em; font-variant-numeric: tabular-nums; }}
+          .fs-step-name, .fs-note-title {{ color: {t["text"]}; font-weight: 650; font-size: 0.9rem; margin: 0.2rem 0 0.25rem; }}
+          .fs-step-detail, .fs-note-detail {{ color: {t["muted"]}; font-size: 0.78rem; line-height: 1.45; }}
+          .fs-note {{ border-top: 3px solid {t["accent"]}; }}
+
+          /* Inputs */
+          [data-baseweb="select"] > div, [data-baseweb="input"], [data-baseweb="input"] > div, [data-baseweb="base-input"], [data-testid="stDateInput"] input {{ background: {t["surface"]} !important; border-color: {t["border"]} !important; border-radius: 8px; }}
+          [data-baseweb="select"] span, [data-baseweb="select"] div, [data-baseweb="select"] input, [data-baseweb="input"] input, [data-testid="stDateInput"] input {{ color: {t["text"]} !important; -webkit-text-fill-color: {t["text"]}; }}
+          [data-testid="stSelectbox"] div, [data-testid="stMultiSelect"] div:not([data-baseweb="tag"] div), [data-testid="stDateInputField"], [data-testid="stDateInput"] input {{ background-color: {t["surface"]} !important; }}
+          [data-testid="stSelectbox"] *, [data-testid="stDateInput"] *, [data-testid="stMultiSelect"] div:not([data-baseweb="tag"] *) {{ color: {t["text"]} !important; -webkit-text-fill-color: {t["text"]} !important; opacity: 1; }}
+          [data-baseweb="select"] svg, [data-testid="stDateInput"] svg {{ color: {t["muted"]}; fill: {t["muted"]}; }}
+          [data-baseweb="popover"], [data-baseweb="popover"] ul, [data-baseweb="menu"] {{ background: {t["surface"]}; }}
+          [data-baseweb="popover"] li {{ color: {t["text"]}; }}
+          [data-baseweb="tag"] {{ background: {t["accent_soft"]} !important; border-radius: 6px; }}
+          [data-baseweb="tag"] span {{ color: {t["text"]}; }}
+          [data-testid="stAlert"] {{ background: {t["warning_bg"]}; border: 1px solid {t["border"]}; border-radius: 10px; }}
+          [data-testid="stAlert"] p {{ color: {t["warning_text"]}; }}
+          [data-testid="stExpander"] {{ border-color: {t["border"]}; border-radius: 12px; background: {t["surface"]}; }}
+          [data-testid="stExpander"] summary p {{ color: {t["text"]}; font-weight: 600; }}
+
+          /* Tables */
+          [data-testid="stDataFrame"] {{ border: 1px solid {t["border"]}; border-radius: 10px; }}
+          .fs-table-wrap {{ max-height: 34rem; overflow: auto; border: 1px solid {t["border"]}; border-radius: 10px; background: {t["surface"]}; }}
+          table.fs-table {{ width: 100%; border-collapse: collapse; color: {t["text"]}; font-size: 0.8rem; font-variant-numeric: tabular-nums; }}
+          .fs-table th {{ position: sticky; top: 0; z-index: 1; text-align: left; background: {t["surface_2"]}; color: {t["muted"]}; font-size: 0.7rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; }}
+          .fs-table th, .fs-table td {{ padding: 0.55rem 0.7rem; border-bottom: 1px solid {t["border"]}; white-space: nowrap; }}
+          .fs-table td:first-child {{ white-space: normal; min-width: 8rem; font-weight: 550; }}
+          .fs-table tbody tr:hover td {{ background: {t["accent_soft"]}; }}
+          .fs-rule {{ border: 0; border-top: 1px solid {t["border"]}; margin: 0.85rem 0; }}
+          .fs-flow-arrow {{ color: {t["accent"]}; text-align: center; font-size: 1rem; line-height: 1; margin: 0.25rem 0; }}
+
+          @media (max-width: 1000px) {{ .block-container {{ width: min(100% - 2rem, 100%); }} }}
+          @media (max-width: 760px) {{ .block-container {{ width: calc(100% - 1.4rem); padding: 0.6rem 0 1.5rem; }} h1 {{ font-size: 1.5rem; }} [data-testid="stMetricValue"] {{ font-size: 1.15rem; }} .fs-chips {{ display: none; }} }}
         </style>
         """,
         unsafe_allow_html=True,
+    )
+
+
+def _rgba(hex_color: str, alpha: float) -> str:
+    value = hex_color.lstrip("#")
+    red, green, blue = (int(value[index : index + 2], 16) for index in (0, 2, 4))
+    return f"rgba({red}, {green}, {blue}, {alpha})"
+
+
+def _style_figure(figure, *, height: int, tick_prefix: str = "", tick_suffix: str = "", legend: bool = True) -> None:
+    """One chart style for every figure: recessive grid, labels that never clip, themed hover."""
+    theme = _active_theme()
+    figure.update_layout(
+        template="none",
+        height=height,
+        margin={"l": 4, "r": 12, "t": 34 if legend else 10, "b": 4},
+        paper_bgcolor=theme["surface"],
+        plot_bgcolor=theme["surface"],
+        font={"family": FONT_STACK, "color": theme["muted"], "size": 12},
+        showlegend=legend,
+        legend={
+            "orientation": "h",
+            "x": 0,
+            "y": 1.02,
+            "yanchor": "bottom",
+            "title": {"text": ""},
+            "font": {"color": theme["muted"], "size": 12},
+            "bgcolor": "rgba(0,0,0,0)",
+        },
+        hoverlabel={
+            "bgcolor": theme["surface_2"],
+            "bordercolor": theme["border"],
+            "font": {"family": FONT_STACK, "color": theme["text"], "size": 12},
+        },
+    )
+    figure.update_xaxes(
+        title_text=None,
+        automargin=True,
+        showgrid=False,
+        showline=True,
+        linecolor=theme["axis"],
+        ticks="outside",
+        tickcolor=theme["axis"],
+        ticklen=4,
+        tickfont={"color": theme["muted"]},
+    )
+    figure.update_yaxes(
+        title_text=None,
+        automargin=True,
+        gridcolor=theme["grid"],
+        zeroline=True,
+        zerolinecolor=theme["axis"],
+        zerolinewidth=1,
+        showline=False,
+        tickprefix=tick_prefix,
+        ticksuffix=tick_suffix,
+        tickfont={"color": theme["muted"]},
+        separatethousands=True,
     )
 
 
@@ -204,17 +340,19 @@ def _page_date_range(key: str, minimum: date, maximum: date) -> tuple[date, date
     return value, value
 
 
-def _topbar(page: str) -> None:
+def _topbar(page: str, summary: Mapping[str, object]) -> None:
     group = next((name for name, pages in NAVIGATION.items() if page in pages), "HOME")
-    left, right = st.columns([10, 1])
+    status = escape(str(summary.get("overall_status", "n/a")))
+    left, right = st.columns([10, 1.3], vertical_alignment="center")
     with left:
         st.markdown(
-            f'<div class="fs-topbar"><span>{escape(group)} / {escape(page)}</span>'
-            '<span class="fs-topbar-context">SEC XBRL · 12 PUBLIC COMPANIES</span></div>',
+            f'<div class="fs-topbar"><span class="fs-crumb">{escape(group.title())} / <b>{escape(page)}</b></span>'
+            '<span class="fs-chips"><span class="fs-chip">SEC XBRL</span><span class="fs-chip">12 companies</span>'
+            f'<span class="fs-chip"><span class="fs-dot"></span>Data quality {status}</span></span></div>',
             unsafe_allow_html=True,
         )
     with right:
-        st.toggle("Dark mode", key="dark_mode", label_visibility="collapsed")
+        st.toggle("Dark", key="dark_mode")
 
 
 def _page_header(title: str, subtitle: str, eyebrow: str) -> None:
@@ -265,60 +403,47 @@ def _chart(
     scale = 1 if percent or percentage_points else 1_000_000_000
     chart_frame["chart_value"] = chart_frame[column] / scale
     hover_columns = [name for name in ("fiscal_year", "fiscal_quarter", "metric_code") if name in chart_frame.columns]
-    active_theme = THEMES["dark" if st.session_state.get("dark_mode") else "light"]
+    theme = _active_theme()
+    series_column = color_column or ("company" if "company" in chart_frame.columns else None)
+    if series_column is not None and chart_frame[series_column].nunique() > MAX_SERIES:
+        st.info(f"Showing the first {MAX_SERIES} series; select fewer to compare the rest.")
+        keep = list(dict.fromkeys(chart_frame[series_column].dropna()))[:MAX_SERIES]
+        chart_frame = chart_frame.loc[chart_frame[series_column].isin(keep)]
     figure = px.line(
         chart_frame,
         x="period_end",
         y="chart_value",
-        color=color_column or ("company" if "company" in chart_frame.columns else None),
+        color=series_column,
         markers=True,
         hover_data=hover_columns,
         title=None,
-        labels={
-            "period_end": "Actual period end",
-            "chart_value": "Percent" if percent else "USD billions",
-            "company": "Company",
-        },
-        color_discrete_sequence=active_theme["palette"],
+        labels={"period_end": "Period end", "chart_value": title, "company": "Company"},
+        color_discrete_sequence=theme["palette"],
     )
     figure.update_traces(
         connectgaps=False,
-        line={"width": 2.5},
+        line={"width": 2},
+        marker={"size": 7, "line": {"width": 2, "color": theme["surface"]}},
         hovertemplate=(
-            "%{x|%b %d, %Y}<br>%{fullData.name}: %{y:,.2f} pp<extra></extra>"
+            "%{fullData.name}: %{y:,.2f} pp<extra></extra>"
             if percentage_points
-            else "%{x|%b %d, %Y}<br>%{fullData.name}: %{y:,.2f}%<extra></extra>"
+            else "%{fullData.name}: %{y:,.2f}%<extra></extra>"
             if percent
-            else "%{x|%b %d, %Y}<br>%{fullData.name}: $%{y:,.2f}B<extra></extra>"
+            else "%{fullData.name}: $%{y:,.2f}B<extra></extra>"
         ),
     )
-    figure.update_layout(
-        template={
-            "layout": {
-                "paper_bgcolor": active_theme["surface"],
-                "plot_bgcolor": active_theme["surface"],
-                "font": {"family": "Aptos, Segoe UI, sans-serif", "color": active_theme["text"]},
-                "colorway": active_theme["palette"],
-                "xaxis": {"gridcolor": active_theme["grid"], "linecolor": active_theme["border"]},
-                "yaxis": {"gridcolor": active_theme["grid"], "linecolor": active_theme["border"]},
-            }
-        },
+    single_series = len(figure.data) == 1
+    if single_series and not (percent or percentage_points) and chart_frame["chart_value"].min() >= 0:
+        figure.update_traces(fill="tozeroy", fillcolor=_rgba(theme["palette"][0], 0.12))
+    _style_figure(
+        figure,
         height=height,
-        margin={"l": 8, "r": 8, "t": 12, "b": 8},
-        paper_bgcolor=active_theme["surface"],
-        plot_bgcolor=active_theme["surface"],
-        legend_title_text="",
-        legend={"orientation": "h", "y": 1.02, "x": 0, "yanchor": "bottom"},
-        hovermode="x unified",
-        font={"family": "Aptos, Segoe UI, sans-serif", "color": active_theme["text"]},
-        xaxis={"title": "Actual period end", "gridcolor": active_theme["grid"]},
-        yaxis={
-            "title": "Percentage points" if percentage_points else "Percent" if percent else "USD billions",
-            "ticksuffix": " pp" if percentage_points else "%" if percent else "B",
-            "tickprefix": "" if percent or percentage_points else "$",
-            "gridcolor": active_theme["grid"],
-        },
+        tick_prefix="" if percent or percentage_points else "$",
+        tick_suffix=" pp" if percentage_points else "%" if percent else "B",
+        legend=not single_series,
     )
+    figure.update_layout(hovermode="x unified")
+    figure.update_xaxes(hoverformat="%b %d, %Y")
     st.plotly_chart(figure, width="stretch", theme=None, config={"displayModeBar": False, "responsive": True})
 
 
@@ -341,7 +466,7 @@ def _show_home(data: Mapping[str, object]) -> None:
     _page_header(
         "Financial Intelligence & Operations Analytics",
         "SEC-based analytics for company performance, profitability, cash flow and financial trends.",
-        "FIN|SIGHT",
+        "Overview",
     )
     st.write(
         "FinSight transforms SEC XBRL financial filings into standardized quarterly data and analytical views for exploring company performance."
@@ -379,13 +504,12 @@ def _show_home(data: Mapping[str, object]) -> None:
         ("Analytics", "P3 SQL, P4 KPI and P6 descriptive outputs."),
         ("Dashboard", "P7 interactive presentation of verified artifacts."),
     ]
-    for offset in (0, 4):
-        columns = st.columns(4)
-        for column, (name, detail) in zip(columns, steps[offset : offset + 4]):
-            with column:
-                with st.container(border=True):
-                    st.markdown(f'<p class="finsight-kicker">{escape(name)}</p>', unsafe_allow_html=True)
-                    st.markdown(f'<p class="fs-card-title">{escape(detail)}</p>', unsafe_allow_html=True)
+    cards = "".join(
+        f'<div class="fs-step"><div class="fs-step-n">{index:02d}</div>'
+        f'<div class="fs-step-name">{escape(name)}</div><div class="fs-step-detail">{escape(detail)}</div></div>'
+        for index, (name, detail) in enumerate(steps, start=1)
+    )
+    st.markdown(f'<div class="fs-grid">{cards}</div>', unsafe_allow_html=True)
     st.button("Read the methodology", key="home_methodology", on_click=_navigate, args=("Methodology",))
 
     st.subheader("Explore FinSight")
@@ -414,12 +538,12 @@ def _show_home(data: Mapping[str, object]) -> None:
         ("Interpretation", "P6 is descriptive and does not establish AI causation."),
         ("Budget data", "No budget dataset is included, so budget-versus-actual reporting is unavailable."),
     ]
-    columns = st.columns(4)
-    for column, (title, note) in zip(columns, notes):
-        with column:
-            with st.container(border=True):
-                st.markdown(f'<p class="fs-panel-title">{escape(title)}</p>', unsafe_allow_html=True)
-                st.markdown(f'<p class="fs-panel-detail">{escape(note)}</p>', unsafe_allow_html=True)
+    cards = "".join(
+        f'<div class="fs-note"><div class="fs-note-title">{escape(title)}</div>'
+        f'<div class="fs-note-detail">{escape(note)}</div></div>'
+        for title, note in notes
+    )
+    st.markdown(f'<div class="fs-grid">{cards}</div>', unsafe_allow_html=True)
 
 
 def _show_company_analysis(data: Mapping[str, object], minimum: date, maximum: date) -> None:
@@ -455,7 +579,7 @@ def _show_company_analysis(data: Mapping[str, object], minimum: date, maximum: d
         column.metric(label, value, help="Unavailable indicates that no value was reported for the selected period.")
     st.caption(f"Latest available company period: {period_label(latest)}")
 
-    revenue_col, summary_col = st.columns([8, 4], gap="medium")
+    revenue_col, summary_col = st.columns([7, 5], gap="medium")
     with revenue_col:
         _chart_panel(
             frame,
@@ -668,25 +792,17 @@ def _show_financial_performance(data: Mapping[str, object], minimum: date, maxim
             if changes.empty:
                 st.info("No comparable YoY revenue observations are available for this selection.")
             else:
-                theme = THEMES["dark" if st.session_state["dark_mode"] else "light"]
+                theme = _active_theme()
                 figure = px.strip(
                     changes,
                     x="company",
                     y="yoy_growth_pct",
-                    color="company",
                     hover_data=["period_end", "fiscal_quarter"],
                     labels={"company": "Company", "yoy_growth_pct": "YoY change (%)"},
-                    color_discrete_sequence=theme["palette"],
+                    color_discrete_sequence=[theme["palette"][0]],
                 )
-                figure.update_layout(
-                    paper_bgcolor=theme["surface"],
-                    plot_bgcolor=theme["surface"],
-                    font={"color": theme["text"]},
-                    yaxis={"gridcolor": theme["grid"]},
-                    showlegend=False,
-                    height=330,
-                    margin={"l": 8, "r": 8, "t": 8, "b": 8},
-                )
+                figure.update_traces(marker={"size": 8, "line": {"width": 1.5, "color": theme["surface"]}})
+                _style_figure(figure, height=330, tick_suffix="%", legend=False)
                 st.plotly_chart(
                     figure, width="stretch", theme=None, config={"displayModeBar": False, "responsive": True}
                 )
@@ -1503,6 +1619,7 @@ def _show_data_quality(data: Mapping[str, object], companies: list[str]) -> None
         if count_name not in topic_counts.columns:
             topic_counts[count_name] = 0
     topic_counts = topic_counts[["topic", "PASS", "EXPECTED SPARSITY", "WARNING", "FAILURE"]]
+    topic_counts.columns.name = None
     checks_col, checks_context = st.columns([8, 4], gap="medium")
     with checks_col:
         with _panel("Validation checks", "P5 checks grouped by what they verify."):
@@ -1544,6 +1661,7 @@ def _show_data_quality(data: Mapping[str, object], companies: list[str]) -> None
     if coverage.empty:
         st.info("No coverage rows match the selected companies and metrics.")
     else:
+        theme = _active_theme()
         figure = px.bar(
             coverage,
             x="company",
@@ -1551,18 +1669,11 @@ def _show_data_quality(data: Mapping[str, object], companies: list[str]) -> None
             color="metric_label",
             barmode="group",
             labels={"company": "Company", "coverage_pct": "Observed periods (%)", "metric_label": "Metric"},
-            color_discrete_sequence=THEMES["dark" if st.session_state["dark_mode"] else "light"]["palette"],
+            color_discrete_sequence=theme["palette"],
         )
-        theme = THEMES["dark" if st.session_state["dark_mode"] else "light"]
-        figure.update_layout(
-            template={"layout": {"font": {"color": theme["text"]}, "yaxis": {"gridcolor": theme["grid"]}}},
-            paper_bgcolor=theme["surface"],
-            plot_bgcolor=theme["surface"],
-            height=420,
-            margin={"l": 10, "r": 10, "t": 20, "b": 10},
-            yaxis={"range": [0, 100], "gridcolor": theme["grid"]},
-            showlegend=True,
-        )
+        figure.update_traces(marker={"line": {"width": 2, "color": theme["surface"]}, "cornerradius": 4})
+        _style_figure(figure, height=420, tick_suffix="%")
+        figure.update_yaxes(range=[0, 100])
         with _panel("Company-level coverage", "Observed source periods as a share of expected periods."):
             st.plotly_chart(figure, width="stretch", theme=None, config={"displayModeBar": False, "responsive": True})
             coverage_display = coverage.rename(
@@ -1638,34 +1749,40 @@ period_dates = pd.concat(
 minimum_period = period_dates.min().date()
 maximum_period = period_dates.max().date()
 
-st.sidebar.markdown('<p class="finsight-kicker">FIN|SIGHT</p>', unsafe_allow_html=True)
-st.sidebar.caption("Financial intelligence")
+st.sidebar.markdown(
+    '<div class="fs-brand"><div class="fs-logo">F</div><div><div class="fs-brand-name">FinSight</div>'
+    '<div class="fs-brand-sub">SEC financial intelligence</div></div></div>',
+    unsafe_allow_html=True,
+)
 st.session_state.setdefault("page", "Home")
 for group, pages in NAVIGATION.items():
-    st.sidebar.markdown(f'<p class="finsight-kicker">{escape(group)}</p>', unsafe_allow_html=True)
+    st.sidebar.markdown(f'<p class="fs-nav-group">{escape(group.title())}</p>', unsafe_allow_html=True)
     for page in pages:
         key = page.lower().replace(" ", "_").replace("&", "and").replace("-", "_")
         st.sidebar.button(
             page,
             key=f"nav_{key}",
+            icon=PAGE_ICONS.get(page),
             type="primary" if st.session_state["page"] == page else "secondary",
             width="stretch",
             on_click=_navigate,
             args=(page,),
         )
 
-with st.sidebar.container(border=True):
-    st.markdown("**Data coverage**")
-    _sidebar_coverage = coverage_summary(dict(dashboard_data))
-    st.markdown(
-        f"{_sidebar_coverage['companies']} public companies\n\n"
-        f"{_sidebar_coverage['first_period_end']:%Y}–{_sidebar_coverage['last_period_end']:%Y} · SEC XBRL"
-    )
+_sidebar_coverage = coverage_summary(dict(dashboard_data))
+st.sidebar.markdown(
+    '<div class="fs-side-card"><div class="fs-side-title">Data coverage</div>'
+    f'<div class="fs-side-row"><span>Companies</span><b>{_sidebar_coverage["companies"]}</b></div>'
+    f'<div class="fs-side-row"><span>Fiscal periods</span><b>{_sidebar_coverage["periods"]}</b></div>'
+    f'<div class="fs-side-row"><span>Facts</span><b>{_sidebar_coverage["facts"]:,}</b></div>'
+    f'<div class="fs-side-row"><span>Period ends</span><b>{_sidebar_coverage["first_period_end"]:%Y}–'
+    f"{_sidebar_coverage['last_period_end']:%Y}</b></div></div>",
+    unsafe_allow_html=True,
+)
 
 page = st.session_state["page"]
-_topbar(page)
-active_theme = THEMES["dark" if st.session_state["dark_mode"] else "light"]
-_apply_theme(active_theme)
+_topbar(page, cast(Mapping[str, object], dashboard_data.get("p5_summary", {})))
+_apply_theme(_active_theme())
 
 if page == "Home":
     _show_home(dashboard_data)
