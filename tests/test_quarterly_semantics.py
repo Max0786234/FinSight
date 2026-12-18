@@ -1,6 +1,5 @@
 from decimal import Decimal
-from functools import lru_cache
-from pathlib import Path
+from functools import cache
 
 import pandas as pd
 import pytest
@@ -10,14 +9,14 @@ from finsight.profiling.quarterly_semantics import (
     derive_quarter_from_ytd,
     select_latest_filing_facts,
 )
+from tests.conftest import SEC_ROOT as DATA_DIR
 
-
-DATA_DIR = Path(__file__).resolve().parents[1]
+pytestmark = pytest.mark.sec_data
 APPLE_Q1_ADSH = "0000320193-25-000008"
 APPLE_Q2_ADSH = "0000320193-25-000057"
 
 
-@lru_cache(maxsize=None)
+@cache
 def load_filing(source_quarter: str, adsh: str) -> tuple[dict, pd.DataFrame]:
     quarter_dir = DATA_DIR / source_quarter
     submission = pd.read_csv(
@@ -30,7 +29,17 @@ def load_filing(source_quarter: str, adsh: str) -> tuple[dict, pd.DataFrame]:
     facts = pd.read_csv(
         quarter_dir / "num.txt",
         sep="\t",
-        dtype={"adsh": "string", "tag": "string", "version": "string", "ddate": "string", "qtrs": "string", "uom": "string", "segments": "string", "coreg": "string", "value": "string"},
+        dtype={
+            "adsh": "string",
+            "tag": "string",
+            "version": "string",
+            "ddate": "string",
+            "qtrs": "string",
+            "uom": "string",
+            "segments": "string",
+            "coreg": "string",
+            "value": "string",
+        },
         usecols=["adsh", "tag", "version", "ddate", "qtrs", "uom", "segments", "coreg", "value"],
     )
     facts = facts.loc[facts["adsh"].eq(adsh) & facts["segments"].isna() & facts["coreg"].isna()]
@@ -39,9 +48,7 @@ def load_filing(source_quarter: str, adsh: str) -> tuple[dict, pd.DataFrame]:
 
 
 def fact(facts: pd.DataFrame, tag: str, ddate: str, qtrs: str) -> dict:
-    matches = facts.loc[
-        facts["tag"].eq(tag) & facts["ddate"].eq(ddate) & facts["qtrs"].eq(qtrs)
-    ]
+    matches = facts.loc[facts["tag"].eq(tag) & facts["ddate"].eq(ddate) & facts["qtrs"].eq(qtrs)]
     assert len(matches) == 1
     return matches.iloc[0].to_dict()
 
@@ -84,11 +91,7 @@ def test_ytd_derivation_matches_actual_standalone_revenue_and_ocf(apple_facts):
     ocf_tag = "NetCashProvidedByUsedInOperatingActivities"
     q1_ocf = fact(q1_facts, ocf_tag, "20241231", "1")
     q2_ocf_ytd = fact(q2_facts, ocf_tag, "20250331", "2")
-    assert not (
-        q2_facts["tag"].eq(ocf_tag)
-        & q2_facts["ddate"].eq("20250331")
-        & q2_facts["qtrs"].eq("1")
-    ).any()
+    assert not (q2_facts["tag"].eq(ocf_tag) & q2_facts["ddate"].eq("20250331") & q2_facts["qtrs"].eq("1")).any()
     derived_ocf = derive_quarter_from_ytd(q2_ocf_ytd, q1_ocf)
     assert Decimal(q2_ocf_ytd["value"]) == Decimal("53887000000")
     assert Decimal(q1_ocf["value"]) == Decimal("29935000000")

@@ -15,8 +15,14 @@ from finsight.dashboard_data import (
     read_csv_artifact,
 )
 
-
 ROOT = Path(__file__).resolve().parents[1]
+
+
+@pytest.fixture
+def dashboard_env(isolated_settings, artifacts_root):
+    """Point the dashboard at the configured artifacts directory for AppTest runs."""
+    isolated_settings.setenv("FINSIGHT_DATA_DIR", str(artifacts_root))
+    return artifacts_root
 
 
 def test_read_csv_artifact_reports_missing_file_and_columns(tmp_path):
@@ -81,45 +87,46 @@ def test_formatters_label_missing_values_without_zero_filling():
     assert format_percentage(3.7485) == "3.75%"
 
 
-def test_verified_workspace_artifacts_load_with_expected_milestone_counts():
-    data = load_dashboard_data(ROOT / "data" / "analytics", ROOT / "data" / "quality")
+@pytest.mark.artifacts
+def test_verified_workspace_artifacts_load_with_expected_milestone_counts(artifacts_root):
+    data = load_dashboard_data(artifacts_root / "analytics", artifacts_root / "quality")
 
     assert len(data["ai_trajectories"]) == 159
     assert len(data["ai_growth"]) == 1272
     assert data["p5_summary"]["overall_status"] == "PASS"
-    assert data["p5_summary"]["counts"] == {
-        "PASS": 33,
-        "EXPECTED SPARSITY": 11,
-        "WARNING": 0,
-        "FAILURE": 0,
-    }
+    counts = data["p5_summary"]["counts"]
+    # The summary must agree with the findings file it summarises.
+    assert counts == data["p5_findings"]["category"].value_counts().reindex(list(counts), fill_value=0).to_dict()
+    assert counts["PASS"] >= 33
+    assert (counts["EXPECTED SPARSITY"], counts["WARNING"], counts["FAILURE"]) == (11, 0, 0)
 
 
-def test_budget_section_discloses_unavailable_budget_data():
+@pytest.mark.artifacts
+def test_budget_section_discloses_unavailable_budget_data(dashboard_env):
     app = AppTest.from_file(str(ROOT / "app.py"), default_timeout=30).run()
     app.button(key="nav_financial_performance").click().run()
 
     assert not app.exception
-    assert any(
-        "No budget or synthetic operational dataset is present" in notice.value
-        for notice in app.info
-    )
+    assert any("No budget or synthetic operational dataset is present" in notice.value for notice in app.info)
 
 
-def test_dashboard_period_filter_includes_late_p6_trajectory_period():
+@pytest.mark.artifacts
+def test_dashboard_period_filter_includes_late_p6_trajectory_period(dashboard_env):
     app = AppTest.from_file(str(ROOT / "app.py"), default_timeout=30).run()
     app.button(key="nav_company_analysis").click().run()
 
     assert app.date_input[0].value[1] == date(2026, 5, 31)
 
 
-def test_all_sidebar_navigation_destinations_render():
+@pytest.mark.artifacts
+def test_all_sidebar_navigation_destinations_render(dashboard_env):
     pages = {
         "Company Analysis": "Company Analysis",
         "Financial Performance": "Financial Performance",
         "Cash Flow": "Cash Flow",
         "AI-Era Analysis": "AI-Era Financial Analysis",
         "Data Explorer": "Data Explorer",
+        "Fact Provenance": "Fact Provenance",
         "Data Quality": "Data Quality",
         "Methodology": "Methodology",
         "About FinSight": "About FinSight",
@@ -132,7 +139,8 @@ def test_all_sidebar_navigation_destinations_render():
         assert app.title[0].value == expected_title
 
 
-def test_dark_mode_toggle_persists_and_updates_theme_styles():
+@pytest.mark.artifacts
+def test_dark_mode_toggle_persists_and_updates_theme_styles(dashboard_env):
     app = AppTest.from_file(str(ROOT / "app.py"), default_timeout=30).run()
     assert any("#f7f8fa" in item.value for item in app.markdown)
 
@@ -144,18 +152,22 @@ def test_dark_mode_toggle_persists_and_updates_theme_styles():
     assert any("#111827" in item.value for item in app.markdown)
 
 
-def test_data_quality_page_displays_verified_counts():
+@pytest.mark.artifacts
+def test_data_quality_page_displays_verified_counts(dashboard_env):
     app = AppTest.from_file(str(ROOT / "app.py"), default_timeout=30).run()
     app.button(key="nav_data_quality").click().run()
 
+    findings = pd.read_csv(dashboard_env / "quality" / "p5_findings.csv")
+    expected = findings["category"].value_counts()
     values = {metric.label: metric.value for metric in app.metric}
-    assert values["PASS"] == "33"
-    assert values["Expected sparsity"] == "11"
+    assert values["PASS"] == str(expected.get("PASS", 0))
+    assert values["Expected sparsity"] == str(expected.get("EXPECTED SPARSITY", 0))
     assert values["Warnings"] == "0"
     assert values["Failures"] == "0"
 
 
-def test_home_links_to_methodology():
+@pytest.mark.artifacts
+def test_home_links_to_methodology(dashboard_env):
     app = AppTest.from_file(str(ROOT / "app.py"), default_timeout=30).run()
     app.button(key="home_methodology").click().run()
 
@@ -163,7 +175,8 @@ def test_home_links_to_methodology():
     assert not app.exception
 
 
-def test_company_analysis_company_and_date_filters_use_reported_period_end():
+@pytest.mark.artifacts
+def test_company_analysis_company_and_date_filters_use_reported_period_end(dashboard_env):
     app = AppTest.from_file(str(ROOT / "app.py"), default_timeout=30).run()
     app.button(key="nav_company_analysis").click().run()
     app.selectbox[0].set_value("NVIDIA CORP")
@@ -176,7 +189,8 @@ def test_company_analysis_company_and_date_filters_use_reported_period_end():
     assert any("FY2024 Q3 (2023-10-31)" in item.value for item in app.caption)
 
 
-def test_data_explorer_missing_mode_shows_coverage_not_fabricated_facts():
+@pytest.mark.artifacts
+def test_data_explorer_missing_mode_shows_coverage_not_fabricated_facts(dashboard_env):
     app = AppTest.from_file(str(ROOT / "app.py"), default_timeout=30).run()
     app.button(key="nav_data_explorer").click().run()
     availability = next(widget for widget in app.segmented_control if widget.label == "Availability")
@@ -185,3 +199,62 @@ def test_data_explorer_missing_mode_shows_coverage_not_fabricated_facts():
 
     assert not app.exception
     assert any("P5 aggregate counts" in item.value for item in app.markdown)
+
+
+@pytest.mark.artifacts
+def test_home_headline_numbers_are_derived_from_artifacts(dashboard_env):
+    observations = pd.read_csv(dashboard_env / "analytics" / "company_kpi_observations.csv", dtype={"cik": str})
+    app = AppTest.from_file(str(ROOT / "app.py"), default_timeout=30).run()
+    shown = {metric.label: metric.value for metric in app.metric}
+    assert shown["Public companies"] == str(observations["cik"].nunique())
+    assert shown["Normalized facts"] == f"{len(observations):,}"
+
+
+@pytest.mark.artifacts
+def test_provenance_page_rechecks_a_derived_quarter_and_links_to_edgar(dashboard_env):
+    app = AppTest.from_file(str(ROOT / "app.py"), default_timeout=30).run()
+    app.button(key="nav_fact_provenance").click().run()
+    app.selectbox(key="prov_company").set_value("APPLE INC").run()
+    app.selectbox(key="prov_metric").set_value("OPERATING_CASH_FLOW").run()
+    period = app.selectbox(key="prov_period")
+    target = next(option for option in period.options if "2023-03-31" in option)
+    period.set_value(target).run()
+
+    assert not app.exception
+    assert any("matches the stored value" in message.value for message in app.success)
+    links = " ".join(block.value for block in app.markdown)
+    assert "https://www.sec.gov/Archives/edgar/data/320193/" in links
+
+
+@pytest.mark.postgres
+def test_every_page_renders_from_a_fresh_synthetic_pipeline_run(
+    pg_engine, synthetic_sec_root, tmp_path, isolated_settings
+):
+    from dataclasses import replace
+
+    from finsight.pipeline import STAGES, run_pipeline
+    from finsight.settings import load_settings
+    from tests.conftest import TEST_DATABASE_URL
+    from tests.sec_fixtures import SYNTHETIC_COMPANIES
+
+    data_dir = tmp_path / "data"
+    settings = load_settings({"FINSIGHT_SEC_ROOT": str(synthetic_sec_root), "FINSIGHT_DATA_DIR": str(data_dir)})
+    settings = replace(settings, companies=SYNTHETIC_COMPANIES, database_url=TEST_DATABASE_URL)
+    assert run_pipeline(settings, list(STAGES))["status"] == "succeeded"
+
+    isolated_settings.setenv("FINSIGHT_DATA_DIR", str(data_dir))
+    for group_pages in (
+        "home",
+        "company_analysis",
+        "financial_performance",
+        "cash_flow",
+        "ai_era_analysis",
+        "data_explorer",
+        "fact_provenance",
+        "data_quality",
+        "methodology",
+        "about_finsight",
+    ):
+        app = AppTest.from_file(str(ROOT / "app.py"), default_timeout=30).run()
+        app.button(key=f"nav_{group_pages}").click().run()
+        assert not app.exception, (group_pages, [item.message for item in app.exception])

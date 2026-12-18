@@ -19,7 +19,10 @@ def test_operating_cash_flow_requires_cash_flow_statement_context():
     tag = "NetCashProvidedByUsedInOperatingActivities"
     definition = tag_definition(tag)
 
-    assert resolve_concept(tag, "CF", "Net cash provided by operating activities", definition).metric_code == "OPERATING_CASH_FLOW"
+    assert (
+        resolve_concept(tag, "CF", "Net cash provided by operating activities", definition).metric_code
+        == "OPERATING_CASH_FLOW"
+    )
     assert resolve_concept(tag, "BS", "Net cash provided by operating activities", definition) is None
 
 
@@ -27,7 +30,12 @@ def test_productive_assets_capex_uses_observed_exact_presentation_labels():
     tag = "PaymentsToAcquireProductiveAssets"
     definition = tag_definition(tag)
 
-    assert resolve_concept(tag, "CF", "Purchases related to property and equipment and intangible assets", definition).metric_code == "CAPEX"
+    assert (
+        resolve_concept(
+            tag, "CF", "Purchases related to property and equipment and intangible assets", definition
+        ).metric_code
+        == "CAPEX"
+    )
     assert resolve_concept(tag, "CF", "Capital expenditures", definition).metric_code == "CAPEX"
     assert resolve_concept(tag, "CF", "Intangible assets", definition) is None
 

@@ -117,9 +117,7 @@ def _analysis_inputs():
         )
 
     return {
-        "company_kpi_observations": pd.DataFrame(observations).sample(
-            frac=1, random_state=42
-        ),
+        "company_kpi_observations": pd.DataFrame(observations).sample(frac=1, random_state=42),
         "company_period_kpis": pd.DataFrame(kpis).sample(frac=1, random_state=17),
     }
 
@@ -129,24 +127,16 @@ def test_p6_orders_nvidia_by_period_end_and_keeps_comparisons_company_scoped():
     growth = outputs["ai_era_growth_analysis"]
 
     nvidia_q2 = growth.loc[
-        growth["cik"].eq("1045810")
-        & growth["period_end"].eq(date(2023, 7, 31))
-        & growth["metric_code"].eq("REVENUE")
+        growth["cik"].eq("1045810") & growth["period_end"].eq(date(2023, 7, 31)) & growth["metric_code"].eq("REVENUE")
     ].iloc[0]
     nvidia_q1_yoy = growth.loc[
-        growth["cik"].eq("1045810")
-        & growth["period_end"].eq(date(2024, 4, 30))
-        & growth["metric_code"].eq("REVENUE")
+        growth["cik"].eq("1045810") & growth["period_end"].eq(date(2024, 4, 30)) & growth["metric_code"].eq("REVENUE")
     ].iloc[0]
     nvidia_q1_first = growth.loc[
-        growth["cik"].eq("1045810")
-        & growth["period_end"].eq(date(2023, 4, 30))
-        & growth["metric_code"].eq("REVENUE")
+        growth["cik"].eq("1045810") & growth["period_end"].eq(date(2023, 4, 30)) & growth["metric_code"].eq("REVENUE")
     ].iloc[0]
     other_company_q2 = growth.loc[
-        growth["cik"].eq("1")
-        & growth["period_end"].eq(date(2023, 7, 31))
-        & growth["metric_code"].eq("REVENUE")
+        growth["cik"].eq("1") & growth["period_end"].eq(date(2023, 7, 31)) & growth["metric_code"].eq("REVENUE")
     ].iloc[0]
 
     assert nvidia_q2["qoq_change_pct"] == Decimal("10.0000")
@@ -163,8 +153,7 @@ def test_p6_uses_p4_margins_and_reports_percentage_point_changes():
     outputs = build_ai_era_outputs(_analysis_inputs()).tables
     profitability = outputs["ai_era_profitability_analysis"]
     row = profitability.loc[
-        profitability["cik"].eq("1045810")
-        & profitability["period_end"].eq(date(2024, 4, 30))
+        profitability["cik"].eq("1045810") & profitability["period_end"].eq(date(2024, 4, 30))
     ].iloc[0]
 
     assert row["operating_margin_pct"] == Decimal("25.1250")
@@ -176,14 +165,9 @@ def test_p6_preserves_sparse_flows_and_does_not_create_q4_flow_values():
     outputs = build_ai_era_outputs(_analysis_inputs()).tables
     trajectories = outputs["ai_era_company_trajectories"]
     growth = outputs["ai_era_growth_analysis"]
-    q4 = trajectories.loc[
-        trajectories["cik"].eq("1045810")
-        & trajectories["period_end"].eq(date(2024, 1, 31))
-    ].iloc[0]
+    q4 = trajectories.loc[trajectories["cik"].eq("1045810") & trajectories["period_end"].eq(date(2024, 1, 31))].iloc[0]
     sparse_capex = growth.loc[
-        growth["cik"].eq("1045810")
-        & growth["period_end"].eq(date(2023, 7, 31))
-        & growth["metric_code"].eq("CAPEX")
+        growth["cik"].eq("1045810") & growth["period_end"].eq(date(2023, 7, 31)) & growth["metric_code"].eq("CAPEX")
     ].iloc[0]
 
     assert pd.isna(q4["revenue"])

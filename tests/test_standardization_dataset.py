@@ -1,26 +1,25 @@
 from decimal import Decimal
-from pathlib import Path
 
 import pandas as pd
+import pytest
 
 from finsight.standardization.dataset import DatasetBuildResult, write_financial_dataset
+from tests.conftest import SEC_ROOT
 
 
-ROOT = Path(__file__).resolve().parents[1]
-
-
+@pytest.mark.sec_data
 def test_normalized_dataset_keeps_all_candidates_and_excludes_flow_q4(financial_dataset):
     assert len(financial_dataset.companies) == 12
     assert financial_dataset.facts["cik"].nunique() == 12
     assert not (
-        financial_dataset.facts["data_type"].eq("FLOW")
-        & financial_dataset.facts["fiscal_quarter"].eq("Q4")
+        financial_dataset.facts["data_type"].eq("FLOW") & financial_dataset.facts["fiscal_quarter"].eq("Q4")
     ).any()
     assert not financial_dataset.facts.duplicated(
         ["cik", "fiscal_year", "fiscal_quarter", "period_end", "metric"]
     ).any()
 
 
+@pytest.mark.sec_data
 def test_normalized_apple_revenue_uses_exact_tag_and_reported_fact(financial_dataset):
     matches = financial_dataset.facts.loc[
         financial_dataset.facts["cik"].eq("320193")
@@ -36,6 +35,7 @@ def test_normalized_apple_revenue_uses_exact_tag_and_reported_fact(financial_dat
     assert Decimal(str(row["value"])) == Decimal("95359000000")
 
 
+@pytest.mark.sec_data
 def test_segment_facts_are_not_used_as_company_totals(financial_dataset):
     normalized = financial_dataset.facts.loc[
         financial_dataset.facts["cik"].eq("320193")
@@ -44,9 +44,17 @@ def test_segment_facts_are_not_used_as_company_totals(financial_dataset):
         & financial_dataset.facts["metric"].eq("REVENUE")
     ].iloc[0]
     raw = pd.read_csv(
-        ROOT / "2025q2" / "num.txt",
+        SEC_ROOT / "2025q2" / "num.txt",
         sep="\t",
-        dtype={"adsh": "string", "tag": "string", "segments": "string", "coreg": "string", "ddate": "string", "qtrs": "string", "value": "string"},
+        dtype={
+            "adsh": "string",
+            "tag": "string",
+            "segments": "string",
+            "coreg": "string",
+            "ddate": "string",
+            "qtrs": "string",
+            "value": "string",
+        },
         usecols=["adsh", "tag", "segments", "coreg", "ddate", "qtrs", "value"],
     )
     filing_facts = raw.loc[
@@ -62,6 +70,7 @@ def test_segment_facts_are_not_used_as_company_totals(financial_dataset):
     assert Decimal(str(normalized["value"])) == Decimal(consolidated.iloc[0]["value"])
 
 
+@pytest.mark.sec_data
 def test_instant_metrics_use_period_end_facts(financial_dataset):
     apple_assets = financial_dataset.facts.loc[
         financial_dataset.facts["cik"].eq("320193")
