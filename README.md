@@ -1,5 +1,7 @@
 # FinSight
 
+**Live dashboard:** https://finsight-xwhko9ekrs5jmmfjyndabc.streamlit.app
+
 FinSight is a financial intelligence and operations analytics platform that transforms public SEC XBRL filings into standardized quarterly company financial data and interactive analytical views.
 
 ## Project overview
