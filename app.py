@@ -1,10 +1,11 @@
 from __future__ import annotations
 
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from datetime import date
+from decimal import Decimal
 from html import escape
-from pathlib import Path
-from typing import Iterator, Mapping, cast
+from typing import cast
 
 import pandas as pd
 import plotly.express as px
@@ -12,21 +13,25 @@ import streamlit as st
 
 from finsight.dashboard_data import (
     DashboardDataError,
+    coverage_summary,
     filter_periods,
     format_financial,
     format_percentage,
     load_dashboard_data,
+    load_provenance_facts,
     period_label,
 )
+from finsight.services import DERIVATIONS, InvalidRequestError, edgar_filing_index_url
+from finsight.settings import get_settings
 
-
-ROOT = Path(__file__).resolve().parent
-ANALYTICS_DIR = ROOT / "data" / "analytics"
-QUALITY_DIR = ROOT / "data" / "quality"
+SETTINGS = get_settings()
+ANALYTICS_DIR = SETTINGS.analytics_dir
+QUALITY_DIR = SETTINGS.quality_dir
+PROCESSED_DIR = SETTINGS.processed_dir
 NAVIGATION = {
     "HOME": ("Home",),
     "ANALYZE": ("Company Analysis", "Financial Performance", "Cash Flow", "AI-Era Analysis"),
-    "DATA": ("Data Explorer", "Data Quality"),
+    "DATA": ("Data Explorer", "Fact Provenance", "Data Quality"),
     "DOCUMENTATION": ("Methodology", "About FinSight"),
 }
 AI_METRICS = {
@@ -81,47 +86,47 @@ def _apply_theme(theme: Mapping[str, object]) -> None:
     st.markdown(
         f"""
         <style>
-          :root {{ color-scheme: {'dark' if st.session_state['dark_mode'] else 'light'}; }}
-          .stApp, [data-testid="stAppViewContainer"], [data-testid="stMain"] {{ background: {theme['background']}; color: {theme['text']}; }}
-          header[data-testid="stHeader"] {{ height: 2.7rem; background: {theme['background']}; }}
+          :root {{ color-scheme: {"dark" if st.session_state["dark_mode"] else "light"}; }}
+          .stApp, [data-testid="stAppViewContainer"], [data-testid="stMain"] {{ background: {theme["background"]}; color: {theme["text"]}; }}
+          header[data-testid="stHeader"] {{ height: 2.7rem; background: {theme["background"]}; }}
           [data-testid="stToolbar"], .stDeployButton, #MainMenu, footer {{ visibility: hidden; display: none; }}
-          section[data-testid="stSidebar"] {{ width: 258px !important; min-width: 258px !important; background: {theme['sidebar']}; border-right: 1px solid {theme['border']}; }}
+          section[data-testid="stSidebar"] {{ width: 258px !important; min-width: 258px !important; background: {theme["sidebar"]}; border-right: 1px solid {theme["border"]}; }}
           [data-testid="stSidebar"] [data-testid="stVerticalBlock"] {{ gap: 0.38rem; }}
           .block-container {{ width: min(100% - 3rem, 1340px); max-width: 1340px; margin-inline: auto; padding: 0.65rem 0 2.5rem; }}
-          h1, h2, h3, h4, p, li, label, [data-testid="stWidgetLabel"] {{ color: {theme['text']}; letter-spacing: 0; }}
+          h1, h2, h3, h4, p, li, label, [data-testid="stWidgetLabel"] {{ color: {theme["text"]}; letter-spacing: 0; }}
           h1 {{ font-size: 1.8rem; line-height: 1.2; margin: 0.2rem 0 0.35rem; }}
           h2 {{ font-size: 1.2rem; line-height: 1.3; margin: 0; }}
           h3 {{ font-size: 0.95rem; line-height: 1.35; margin: 0; }}
           [data-testid="stSubheader"] {{ margin: 1.35rem 0 0.7rem; }}
-          .finsight-kicker {{ color: {theme['muted']}; font-size: 0.68rem; font-weight: 700; text-transform: uppercase; margin-bottom: 0.35rem; }}
-          .finsight-subtitle {{ color: {theme['muted']}; font-size: 0.92rem; margin: 0 0 0.9rem; }}
-          .finsight-small {{ color: {theme['muted']}; font-size: 0.78rem; line-height: 1.45; margin: 0.3rem 0 0.55rem; }}
-          .fs-rule {{ border: 0; border-top: 1px solid {theme['border']}; margin: 0.85rem 0; }}
-          .fs-topbar {{ display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 42px; border-bottom: 1px solid {theme['border']}; margin-bottom: 1.2rem; color: {theme['muted']}; font-size: 0.72rem; font-weight: 650; letter-spacing: 0; text-transform: uppercase; }}
-          .fs-topbar-context {{ color: {theme['muted']}; font-size: 0.76rem; text-align: right; }}
-          .fs-panel {{ background: {theme['surface']}; border: 1px solid {theme['border']}; border-radius: 8px; padding: 1rem 1.1rem 0.8rem; min-width: 0; height: 100%; }}
-          .fs-panel-title {{ color: {theme['text']}; font-size: 0.88rem; font-weight: 650; margin: 0 0 0.15rem; }}
-          .fs-panel-detail {{ color: {theme['muted']}; font-size: 0.73rem; line-height: 1.4; margin: 0 0 0.55rem; }}
-          .fs-flow-arrow {{ color: {theme['accent']}; text-align: center; font-size: 1rem; line-height: 1; margin: 0.25rem 0; }}
-          [data-testid="stMetric"] {{ background: {theme['surface']}; border: 1px solid {theme['border']}; border-radius: 6px; padding: 0.55rem 0.75rem; min-height: 84px; display: flex; flex-direction: column; justify-content: center; }}
-          [data-testid="stMetricLabel"] p {{ color: {theme['muted']}; font-size: 0.7rem; }}
-          [data-testid="stMetricValue"] {{ color: {theme['text']}; font-size: 1.3rem; }}
-          [data-testid="stVerticalBlockBorderWrapper"] {{ border-color: {theme['border']}; border-radius: 8px; background: {theme['surface']}; }}
-          [data-baseweb="select"] > div, [data-baseweb="input"] > div, [data-testid="stDateInput"] input {{ background: {theme['surface']}; color: {theme['text']}; border-color: {theme['border']}; }}
-          [data-baseweb="popover"] {{ background: {theme['surface']}; }}
-          [data-testid="stAlert"] {{ background: {theme['warning_bg']}; color: {theme['warning_text']}; border: 1px solid {theme['border']}; }}
-          .stButton > button {{ border-radius: 5px; border-color: transparent; color: {theme['text']}; background: transparent; text-align: left; padding: 0.35rem 0.6rem; min-height: 2rem; font-size: 0.84rem; }}
-          .stButton > button:hover {{ border-color: {theme['border']}; color: {theme['accent']}; background: {theme['accent_soft']}; }}
-          .stButton > button[kind="primary"] {{ color: {theme['text']}; background: {theme['accent_soft']}; border-left: 3px solid {theme['accent']}; font-weight: 650; }}
-          [data-testid="stDataFrame"] {{ border: 1px solid {theme['border']}; border-radius: 6px; }}
+          .finsight-kicker {{ color: {theme["muted"]}; font-size: 0.68rem; font-weight: 700; text-transform: uppercase; margin-bottom: 0.35rem; }}
+          .finsight-subtitle {{ color: {theme["muted"]}; font-size: 0.92rem; margin: 0 0 0.9rem; }}
+          .finsight-small {{ color: {theme["muted"]}; font-size: 0.78rem; line-height: 1.45; margin: 0.3rem 0 0.55rem; }}
+          .fs-rule {{ border: 0; border-top: 1px solid {theme["border"]}; margin: 0.85rem 0; }}
+          .fs-topbar {{ display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 42px; border-bottom: 1px solid {theme["border"]}; margin-bottom: 1.2rem; color: {theme["muted"]}; font-size: 0.72rem; font-weight: 650; letter-spacing: 0; text-transform: uppercase; }}
+          .fs-topbar-context {{ color: {theme["muted"]}; font-size: 0.76rem; text-align: right; }}
+          .fs-panel {{ background: {theme["surface"]}; border: 1px solid {theme["border"]}; border-radius: 8px; padding: 1rem 1.1rem 0.8rem; min-width: 0; height: 100%; }}
+          .fs-panel-title {{ color: {theme["text"]}; font-size: 0.88rem; font-weight: 650; margin: 0 0 0.15rem; }}
+          .fs-panel-detail {{ color: {theme["muted"]}; font-size: 0.73rem; line-height: 1.4; margin: 0 0 0.55rem; }}
+          .fs-flow-arrow {{ color: {theme["accent"]}; text-align: center; font-size: 1rem; line-height: 1; margin: 0.25rem 0; }}
+          [data-testid="stMetric"] {{ background: {theme["surface"]}; border: 1px solid {theme["border"]}; border-radius: 6px; padding: 0.55rem 0.75rem; min-height: 84px; display: flex; flex-direction: column; justify-content: center; }}
+          [data-testid="stMetricLabel"] p {{ color: {theme["muted"]}; font-size: 0.7rem; }}
+          [data-testid="stMetricValue"] {{ color: {theme["text"]}; font-size: 1.3rem; }}
+          [data-testid="stVerticalBlockBorderWrapper"] {{ border-color: {theme["border"]}; border-radius: 8px; background: {theme["surface"]}; }}
+          [data-baseweb="select"] > div, [data-baseweb="input"] > div, [data-testid="stDateInput"] input {{ background: {theme["surface"]}; color: {theme["text"]}; border-color: {theme["border"]}; }}
+          [data-baseweb="popover"] {{ background: {theme["surface"]}; }}
+          [data-testid="stAlert"] {{ background: {theme["warning_bg"]}; color: {theme["warning_text"]}; border: 1px solid {theme["border"]}; }}
+          .stButton > button {{ border-radius: 5px; border-color: transparent; color: {theme["text"]}; background: transparent; text-align: left; padding: 0.35rem 0.6rem; min-height: 2rem; font-size: 0.84rem; }}
+          .stButton > button:hover {{ border-color: {theme["border"]}; color: {theme["accent"]}; background: {theme["accent_soft"]}; }}
+          .stButton > button[kind="primary"] {{ color: {theme["text"]}; background: {theme["accent_soft"]}; border-left: 3px solid {theme["accent"]}; font-weight: 650; }}
+          [data-testid="stDataFrame"] {{ border: 1px solid {theme["border"]}; border-radius: 6px; }}
           [data-testid="stPlotlyChart"] {{ border-radius: 5px; }}
-          [data-testid="stExpander"] {{ border-color: {theme['border']}; }}
-          [data-testid="stCaptionContainer"] {{ color: {theme['muted']}; }}
-          .fs-table-wrap {{ max-height: 34rem; overflow: auto; border: 1px solid {theme['border']}; border-radius: 6px; background: {theme['surface']}; }}
-          table.fs-table {{ width: 100%; border-collapse: collapse; color: {theme['text']}; font-size: 0.78rem; }}
-          .fs-table th {{ position: sticky; top: 0; z-index: 1; text-align: left; background: {theme['sidebar']}; color: {theme['text']}; font-weight: 650; }}
-          .fs-table th, .fs-table td {{ padding: 0.48rem 0.62rem; border-bottom: 1px solid {theme['border']}; white-space: nowrap; }}
-          .fs-table tr:nth-child(even) td {{ background: {theme['background']}; }}
+          [data-testid="stExpander"] {{ border-color: {theme["border"]}; }}
+          [data-testid="stCaptionContainer"] {{ color: {theme["muted"]}; }}
+          .fs-table-wrap {{ max-height: 34rem; overflow: auto; border: 1px solid {theme["border"]}; border-radius: 6px; background: {theme["surface"]}; }}
+          table.fs-table {{ width: 100%; border-collapse: collapse; color: {theme["text"]}; font-size: 0.78rem; }}
+          .fs-table th {{ position: sticky; top: 0; z-index: 1; text-align: left; background: {theme["sidebar"]}; color: {theme["text"]}; font-weight: 650; }}
+          .fs-table th, .fs-table td {{ padding: 0.48rem 0.62rem; border-bottom: 1px solid {theme["border"]}; white-space: nowrap; }}
+          .fs-table tr:nth-child(even) td {{ background: {theme["background"]}; }}
           .fs-card-title {{ font-weight: 650; margin-bottom: 0.3rem; }}
           @media (max-width: 1000px) {{ .block-container {{ width: min(100% - 2rem, 100%); }} section[data-testid="stSidebar"] {{ width: 230px !important; min-width: 230px !important; }} }}
           @media (max-width: 760px) {{ .block-container {{ width: calc(100% - 1.4rem); padding: 0.45rem 0 1.5rem; }} h1 {{ font-size: 1.55rem; }} [data-testid="stMetricValue"] {{ font-size: 1.08rem; }} .fs-panel {{ padding: 0.75rem; }} }}
@@ -173,7 +178,15 @@ def _chart_panel(
     footnote: str = "",
 ) -> None:
     with _panel(title, detail):
-        _chart(frame, column, title, percent=percent, percentage_points=percentage_points, color_column=color_column, height=height)
+        _chart(
+            frame,
+            column,
+            title,
+            percent=percent,
+            percentage_points=percentage_points,
+            color_column=color_column,
+            height=height,
+        )
         if footnote:
             st.caption(footnote)
 
@@ -335,19 +348,28 @@ def _show_home(data: Mapping[str, object]) -> None:
     )
 
     st.subheader("Data coverage")
+    coverage = coverage_summary(dict(data))
     coverage_metrics = [
-        ("Public companies", "12", "SEC filers"),
-        ("Source period", "2023 Q1–2026 Q2", "14 quarterly datasets"),
-        ("Normalized facts", "1,151", "P2 standardized records"),
-        ("Standardized metrics", "9", "Mapped financial concepts"),
+        ("Public companies", str(coverage["companies"]), "SEC filers in the loaded artifacts"),
+        (
+            "Period ends",
+            f"{coverage['first_period_end']:%b %Y} – {coverage['last_period_end']:%b %Y}",
+            f"{coverage['periods']} company fiscal periods",
+        ),
+        ("Normalized facts", f"{coverage['facts']:,}", "P2 standardized records"),
+        ("Standardized metrics", str(coverage["metrics"]), "Mapped financial concepts"),
     ]
     columns = st.columns(4)
     for column, (label, value, context) in zip(columns, coverage_metrics):
         column.metric(label, value, help=context)
-    st.caption("Source: public SEC XBRL filings. Reported financial values remain distinct from project-generated presentation summaries.")
+    st.caption(
+        "Source: public SEC XBRL filings. Reported financial values remain distinct from project-generated presentation summaries."
+    )
 
     st.subheader("How FinSight works")
-    st.markdown("The pipeline preserves source facts, validates normalized records, and adds presentation layers without silently filling missing values.")
+    st.markdown(
+        "The pipeline preserves source facts, validates normalized records, and adds presentation layers without silently filling missing values."
+    )
     steps = [
         ("SEC XBRL", "Company-submitted financial facts and metadata."),
         ("Extract", "Quarterly datasets linked by accession and tag."),
@@ -373,9 +395,10 @@ def _show_home(data: Mapping[str, object]) -> None:
         ("Cash Flow", "Review operating cash flow, capital expenditure and cash balances."),
         ("AI-Era Analysis", "Explore descriptive financial changes during the post-2023 period."),
         ("Data Explorer", "Filter and inspect normalized source observations and provenance."),
+        ("Fact Provenance", "Trace one number back to the SEC filings and the arithmetic behind it."),
         ("Data Quality", "Review the P5 validation outcome and source coverage."),
     ]
-    for offset in (0, 3):
+    for offset in (0, 3, 6):
         columns = st.columns(3)
         for column, (page, detail) in zip(columns, destinations[offset : offset + 3]):
             with column:
@@ -457,14 +480,18 @@ def _show_company_analysis(data: Mapping[str, object], minimum: date, maximum: d
     st.subheader("Income and profitability")
     income_col, margin_col = st.columns([6, 6], gap="medium")
     with income_col:
-        with _panel("Operating and net income", "Quarterly reported income values; gaps reflect unavailable SEC observations."):
+        with _panel(
+            "Operating and net income", "Quarterly reported income values; gaps reflect unavailable SEC observations."
+        ):
             income = frame.melt(
                 id_vars=["company", "period_end", "fiscal_year", "fiscal_quarter"],
                 value_vars=["operating_income", "net_income"],
                 var_name="metric_code",
                 value_name="income_value",
             )
-            income["metric_label"] = income["metric_code"].map({"operating_income": "Operating income", "net_income": "Net income"})
+            income["metric_label"] = income["metric_code"].map(
+                {"operating_income": "Operating income", "net_income": "Net income"}
+            )
             _chart(income, "income_value", "Income", color_column="metric_label")
     with margin_col:
         with _panel("Margins", "P3-computed margin values preserved in the P4 export."):
@@ -474,7 +501,9 @@ def _show_company_analysis(data: Mapping[str, object], minimum: date, maximum: d
                 var_name="metric_code",
                 value_name="margin_value",
             )
-            margins["metric_label"] = margins["metric_code"].map({"operating_margin_pct": "Operating margin", "net_margin_pct": "Net margin"})
+            margins["metric_label"] = margins["metric_code"].map(
+                {"operating_margin_pct": "Operating margin", "net_margin_pct": "Net margin"}
+            )
             _chart(margins, "margin_value", "Margins", percent=True, color_column="metric_label")
 
     st.subheader("Growth comparisons")
@@ -504,7 +533,9 @@ def _show_company_analysis(data: Mapping[str, object], minimum: date, maximum: d
                 color_column="metric_label",
             )
     with _panel("How to read this page", "Source and calculation notes"):
-        st.write("Revenue and income values are reported SEC facts. Margins and growth measures come from existing P3/P4 outputs. Period order uses actual period_end dates; fiscal labels are retained as reported.")
+        st.write(
+            "Revenue and income values are reported SEC facts. Margins and growth measures come from existing P3/P4 outputs. Period order uses actual period_end dates; fiscal labels are retained as reported."
+        )
 
 
 def _show_financial_performance(data: Mapping[str, object], minimum: date, maximum: date) -> None:
@@ -529,11 +560,7 @@ def _show_financial_performance(data: Mapping[str, object], minimum: date, maxim
         return
 
     financials = _company_rows(data, "profitability", selected_companies, start, end)
-    latest_by_company = (
-        financials.sort_values("period_end", kind="mergesort")
-        .groupby("company", sort=False)
-        .tail(1)
-    )
+    latest_by_company = financials.sort_values("period_end", kind="mergesort").groupby("company", sort=False).tail(1)
     headline_company = st.selectbox("KPI reference company", selected_companies, key="financial_headline_company")
     headline_rows = latest_by_company.loc[latest_by_company["company"].eq(headline_company)]
     if headline_rows.empty:
@@ -550,7 +577,9 @@ def _show_financial_performance(data: Mapping[str, object], minimum: date, maxim
     columns = st.columns([3, 3, 3, 3, 3], gap="small")
     for column, (label, value) in zip(columns, kpis):
         column.metric(label, value)
-    st.caption(f"KPI reference: {headline_company} · {period_label(headline)}. Other chart series follow each company’s observed dates.")
+    st.caption(
+        f"KPI reference: {headline_company} · {period_label(headline)}. Other chart series follow each company’s observed dates."
+    )
 
     revenue_col, snapshot_col = st.columns([8, 4], gap="medium")
     with revenue_col:
@@ -562,12 +591,22 @@ def _show_financial_performance(data: Mapping[str, object], minimum: date, maxim
         )
     with snapshot_col:
         with _panel("Latest profitability snapshot", "Latest available period per selected company."):
-            snapshot = latest_by_company[["company", "period_end", "revenue", "operating_margin_pct", "net_margin_pct"]].copy()
+            snapshot = latest_by_company[
+                ["company", "period_end", "revenue", "operating_margin_pct", "net_margin_pct"]
+            ].copy()
             snapshot["period_end"] = snapshot["period_end"].dt.strftime("%Y-%m-%d")
             snapshot["revenue"] = snapshot["revenue"].map(format_financial)
             for metric in ("operating_margin_pct", "net_margin_pct"):
                 snapshot[metric] = snapshot[metric].map(format_percentage)
-            snapshot = snapshot.rename(columns={"company": "Company", "period_end": "Period end", "revenue": "Revenue", "operating_margin_pct": "Operating margin", "net_margin_pct": "Net margin"})
+            snapshot = snapshot.rename(
+                columns={
+                    "company": "Company",
+                    "period_end": "Period end",
+                    "revenue": "Revenue",
+                    "operating_margin_pct": "Operating margin",
+                    "net_margin_pct": "Net margin",
+                }
+            )
             _render_table(snapshot, max_height="19rem")
 
     growth = _company_rows(data, "growth", selected_companies, start, end)
@@ -648,25 +687,48 @@ def _show_financial_performance(data: Mapping[str, object], minimum: date, maxim
                     height=330,
                     margin={"l": 8, "r": 8, "t": 8, "b": 8},
                 )
-                st.plotly_chart(figure, width="stretch", theme=None, config={"displayModeBar": False, "responsive": True})
+                st.plotly_chart(
+                    figure, width="stretch", theme=None, config={"displayModeBar": False, "responsive": True}
+                )
 
     with _panel("Comparison definitions", "How to read the company comparison"):
-        st.write("The chart shows available company-period growth observations, not company-level winners or losers. P6 endpoint medians use one beginning-to-end observation per company; P6 QoQ/YoY medians pool available comparison rows equally. The P6 summaries retain their full documented date window.")
+        st.write(
+            "The chart shows available company-period growth observations, not company-level winners or losers. P6 endpoint medians use one beginning-to-end observation per company; P6 QoQ/YoY medians pool available comparison rows equally. The P6 summaries retain their full documented date window."
+        )
     p6_revenue = _table(data, "ai_summary").loc[_table(data, "ai_summary")["metric_code"].eq("REVENUE")].iloc[0]
-    st.markdown('<p class="finsight-small">P6 revenue medians · full 12-company universe · full P6 window, independent of the current company/date filter</p>', unsafe_allow_html=True)
+    st.markdown(
+        '<p class="finsight-small">P6 revenue medians · full 12-company universe · full P6 window, independent of the current company/date filter</p>',
+        unsafe_allow_html=True,
+    )
     p6_columns = st.columns([4, 4, 4], gap="small")
-    p6_columns[0].metric("Endpoint median", format_percentage(p6_revenue["median_company_beginning_to_end_change_pct"]), help="One beginning-to-end observation per company.")
-    p6_columns[1].metric("Row-pooled QoQ median", format_percentage(p6_revenue["median_qoq_change_pct"]), help="Available comparison rows, equally weighted.")
-    p6_columns[2].metric("Row-pooled YoY median", format_percentage(p6_revenue["median_yoy_change_pct"]), help="Available comparison rows, equally weighted.")
+    p6_columns[0].metric(
+        "Endpoint median",
+        format_percentage(p6_revenue["median_company_beginning_to_end_change_pct"]),
+        help="One beginning-to-end observation per company.",
+    )
+    p6_columns[1].metric(
+        "Row-pooled QoQ median",
+        format_percentage(p6_revenue["median_qoq_change_pct"]),
+        help="Available comparison rows, equally weighted.",
+    )
+    p6_columns[2].metric(
+        "Row-pooled YoY median",
+        format_percentage(p6_revenue["median_yoy_change_pct"]),
+        help="Available comparison rows, equally weighted.",
+    )
     with st.container(border=True):
-        _show_budget_variance(data, selected_companies, start, end)
+        _show_period_variance(data, selected_companies, start, end)
 
 
-def _show_budget_variance(data: Mapping[str, object], companies: list[str], start: date, end: date) -> None:
+def _show_period_variance(data: Mapping[str, object], companies: list[str], start: date, end: date) -> None:
     st.markdown('<p class="finsight-kicker">Historical variance analysis</p>', unsafe_allow_html=True)
-    st.subheader("Budget vs Actual")
-    st.info("No budget or synthetic operational dataset is present. The figures below compare SEC-reported actuals with prior SEC actuals; they are not budget variances.")
-    st.caption("A positive or negative change is not classified as favorable/unfavorable; that depends on the metric and business context.")
+    st.subheader("Period-over-period variance (SEC actuals)")
+    st.info(
+        "No budget or synthetic operational dataset is present. The figures below compare SEC-reported actuals with prior SEC actuals; they are not budget variances."
+    )
+    st.caption(
+        "A positive or negative change is not classified as favorable/unfavorable; that depends on the metric and business context."
+    )
     variance = _company_rows(data, "variance", companies, start, end)
     metrics = sorted(variance["metric_code"].dropna().unique())
     if not metrics:
@@ -688,22 +750,33 @@ def _show_budget_variance(data: Mapping[str, object], companies: list[str], star
         variance_column = "variance_from_prior_year"
         percentage_column = "change_pct_of_prior_year_magnitude"
     selected = variance.loc[variance["metric_code"].eq(selected_metric)].copy()
-    table = selected[["company", "period_end", "fiscal_year", "fiscal_quarter", "actual_value", baseline_column, variance_column, percentage_column]].copy()
+    table = selected[
+        [
+            "company",
+            "period_end",
+            "fiscal_year",
+            "fiscal_quarter",
+            "actual_value",
+            baseline_column,
+            variance_column,
+            percentage_column,
+        ]
+    ].copy()
     for column in ("actual_value", baseline_column, variance_column):
         table[column] = table[column].map(format_financial)
     table[percentage_column] = table[percentage_column].map(format_percentage)
     table = table.rename(
-            columns={
-                "company": "Company",
-                "period_end": "Actual period end",
-                "fiscal_year": "SEC FY",
-                "fiscal_quarter": "SEC quarter",
-                "actual_value": "Current SEC actual",
-                baseline_column: "Comparison SEC actual",
-                variance_column: "Amount change",
-                percentage_column: "Change (% of prior magnitude)",
-            }
-        )
+        columns={
+            "company": "Company",
+            "period_end": "Actual period end",
+            "fiscal_year": "SEC FY",
+            "fiscal_quarter": "SEC quarter",
+            "actual_value": "Current SEC actual",
+            baseline_column: "Comparison SEC actual",
+            variance_column: "Amount change",
+            percentage_column: "Change (% of prior magnitude)",
+        }
+    )
     _render_table(table)
 
 
@@ -738,7 +811,11 @@ def _show_cash_flow(data: Mapping[str, object], minimum: date, maximum: date) ->
     ]
     columns = st.columns([3, 3, 3, 3], gap="small")
     for column, (label, value) in zip(columns, kpis):
-        column.metric(label, value, help="Latest available observation in the selected date window; unavailable values remain blank.")
+        column.metric(
+            label,
+            value,
+            help="Latest available observation in the selected date window; unavailable values remain blank.",
+        )
 
     main_col, availability_col = st.columns([8, 4], gap="medium")
     with main_col:
@@ -752,13 +829,17 @@ def _show_cash_flow(data: Mapping[str, object], minimum: date, maximum: date) ->
         )
     with availability_col:
         with _panel("Cash flow availability", "P5 coverage over the full source window."):
-            selected_coverage = coverage.loc[coverage["metric_code"].isin(["OPERATING_CASH_FLOW", "CAPEX", "R_AND_D"])].copy()
+            selected_coverage = coverage.loc[
+                coverage["metric_code"].isin(["OPERATING_CASH_FLOW", "CAPEX", "R_AND_D"])
+            ].copy()
             if selected_coverage.empty:
                 st.info("No coverage detail is available for this company.")
             else:
                 selected_coverage["Metric"] = selected_coverage["metric_code"].map(_metric_name)
                 selected_coverage["Coverage"] = selected_coverage["coverage_pct"].map(lambda value: f"{value:.2f}%")
-                selected_coverage = selected_coverage.rename(columns={"observed_periods": "Observed", "expected_periods": "Expected"})
+                selected_coverage = selected_coverage.rename(
+                    columns={"observed_periods": "Observed", "expected_periods": "Expected"}
+                )
                 _render_table(selected_coverage[["Metric", "Observed", "Expected", "Coverage"]], max_height="16rem")
 
     capex_col, cash_col = st.columns([6, 6], gap="medium")
@@ -768,8 +849,83 @@ def _show_cash_flow(data: Mapping[str, object], minimum: date, maximum: date) ->
     with cash_col:
         _chart_panel(cash, "value", "Cash position", f"{company} · instant cash balance at actual period end.")
 
+    _show_ratios(data, company, start, end)
+
     with _panel("Data availability", "Why some periods do not appear"):
-        st.write("Cash-flow metrics are not available for every company-period because SEC source coverage is uneven. FinSight preserves those missing observations rather than synthesizing values. Cash is an instant balance-sheet observation and is kept separate from flow metrics.")
+        st.write(
+            "Cash-flow metrics are not available for every company-period because SEC source coverage is uneven. FinSight preserves those missing observations rather than synthesizing values. Cash is an instant balance-sheet observation and is kept separate from flow metrics."
+        )
+
+
+def _show_ratios(data: Mapping[str, object], company: str, start: date, end: date) -> None:
+    ratios = data.get("ratios")
+    st.subheader("Free cash flow and ratios")
+    if ratios is None:
+        st.info("financial_ratios.csv is not in the loaded artifacts; rerun the kpis stage to produce it.")
+        return
+    selected = filter_periods(cast(pd.DataFrame, ratios), [company], start, end)
+    fcf_col, leverage_col = st.columns([6, 6], gap="medium")
+    with fcf_col:
+        _chart_panel(
+            selected.dropna(subset=["free_cash_flow"]),
+            "free_cash_flow",
+            "Free cash flow",
+            f"{company} · operating cash flow - capital expenditure.",
+            footnote="Shown only where both inputs exist for the same quarter; Q4 flows are not synthesized.",
+        )
+    with leverage_col:
+        _chart_panel(
+            selected.dropna(subset=["liabilities_to_assets_pct"]),
+            "liabilities_to_assets_pct",
+            "Liabilities to assets",
+            f"{company} · total liabilities / total assets at period end.",
+            percent=True,
+        )
+    table = selected[
+        [
+            "period_end",
+            "fiscal_year",
+            "fiscal_quarter",
+            "free_cash_flow",
+            "free_cash_flow_margin_pct",
+            "r_and_d_intensity_pct",
+            "capex_intensity_pct",
+            "liabilities_to_assets_pct",
+            "cash_to_liabilities_ratio",
+        ]
+    ].copy()
+    table["free_cash_flow"] = table["free_cash_flow"].map(format_financial)
+    for column in (
+        "free_cash_flow_margin_pct",
+        "r_and_d_intensity_pct",
+        "capex_intensity_pct",
+        "liabilities_to_assets_pct",
+    ):
+        table[column] = table[column].map(format_percentage)
+    table["cash_to_liabilities_ratio"] = table["cash_to_liabilities_ratio"].map(
+        lambda value: "Unavailable" if pd.isna(value) else f"{value:.4f}"
+    )
+    table["period_end"] = table["period_end"].dt.date
+    _render_table(
+        table.rename(
+            columns={
+                "period_end": "Period end",
+                "fiscal_year": "SEC FY",
+                "fiscal_quarter": "SEC quarter",
+                "free_cash_flow": "Free cash flow",
+                "free_cash_flow_margin_pct": "FCF margin",
+                "r_and_d_intensity_pct": "R&D / revenue",
+                "capex_intensity_pct": "CapEx / revenue",
+                "liabilities_to_assets_pct": "Liabilities / assets",
+                "cash_to_liabilities_ratio": "Cash / liabilities",
+            }
+        ),
+        max_height="22rem",
+    )
+    st.caption(
+        "Ratios come from the financial_ratios SQL view and are re-verified in the P5 audit by an independent "
+        "Decimal recomputation. A ratio is unavailable when an input is missing or the denominator is zero."
+    )
 
 
 def _show_ai_era(data: Mapping[str, object], all_companies: list[str], minimum: date, maximum: date) -> None:
@@ -788,15 +944,31 @@ def _show_ai_era(data: Mapping[str, object], all_companies: list[str], minimum: 
         return
 
     with _panel("Descriptive analysis", "Interpretation notice"):
-        st.warning("This analysis identifies observed financial changes during the period. It does not establish that AI adoption caused those changes.")
-        st.write("Available: revenue, margin, QoQ/YoY and cross-company summaries. Not available: verified AI adoption measures, matched controls, causal inference, or macro/acquisition/product-mix controls.")
+        st.warning(
+            "This analysis identifies observed financial changes during the period. It does not establish that AI adoption caused those changes."
+        )
+        st.write(
+            "Available: revenue, margin, QoQ/YoY and cross-company summaries. Not available: verified AI adoption measures, matched controls, causal inference, or macro/acquisition/product-mix controls."
+        )
 
     summary = _table(data, "ai_summary")
     revenue_summary = summary.loc[summary["metric_code"].eq("REVENUE")].iloc[0]
     summary_cards = [
-        ("Revenue endpoint median", format_percentage(revenue_summary["median_company_beginning_to_end_change_pct"]), "One beginning-to-end change per company"),
-        ("Row-pooled QoQ median", format_percentage(revenue_summary["median_qoq_change_pct"]), "Available company-period rows"),
-        ("Row-pooled YoY median", format_percentage(revenue_summary["median_yoy_change_pct"]), "Available company-period rows"),
+        (
+            "Revenue endpoint median",
+            format_percentage(revenue_summary["median_company_beginning_to_end_change_pct"]),
+            "One beginning-to-end change per company",
+        ),
+        (
+            "Row-pooled QoQ median",
+            format_percentage(revenue_summary["median_qoq_change_pct"]),
+            "Available company-period rows",
+        ),
+        (
+            "Row-pooled YoY median",
+            format_percentage(revenue_summary["median_yoy_change_pct"]),
+            "Available company-period rows",
+        ),
         ("Companies observed", str(revenue_summary["companies_with_observations"]), "Revenue coverage in P6 window"),
     ]
     columns = st.columns([3, 3, 3, 3], gap="small")
@@ -818,13 +990,21 @@ def _show_ai_era(data: Mapping[str, object], all_companies: list[str], minimum: 
         )
     with summary_chart:
         with _panel("Cross-company descriptive medians", "Not a ranking or exposure-group comparison."):
-            st.caption("QoQ/YoY medians pool comparison rows equally; endpoint medians use one observation per company.")
+            st.caption(
+                "QoQ/YoY medians pool comparison rows equally; endpoint medians use one observation per company."
+            )
             summary_view = summary.copy()
             summary_view["Metric"] = summary_view["metric_code"].map(_metric_name)
             summary_view["Coverage"] = summary_view["coverage_pct"].map(lambda value: f"{value:.1f}%")
             summary_view["Endpoint median"] = summary_view.apply(
-                lambda row: format_percentage(row["median_company_beginning_to_end_change_pp"] if row["metric_type"] == "MARGIN" else row["median_company_beginning_to_end_change_pct"])
-                + (" pp" if row["metric_type"] == "MARGIN" else ""),
+                lambda row: (
+                    format_percentage(
+                        row["median_company_beginning_to_end_change_pp"]
+                        if row["metric_type"] == "MARGIN"
+                        else row["median_company_beginning_to_end_change_pct"]
+                    )
+                    + (" pp" if row["metric_type"] == "MARGIN" else "")
+                ),
                 axis=1,
             )
             _render_table(summary_view[["Metric", "Coverage", "Endpoint median"]], max_height="21rem")
@@ -836,12 +1016,30 @@ def _show_ai_era(data: Mapping[str, object], all_companies: list[str], minimum: 
     yoy_column = "yoy_change_pp" if metric_type == "MARGIN" else "yoy_change_pct"
     qoq_col, yoy_col = st.columns([6, 6], gap="medium")
     with qoq_col:
-        _chart_panel(growth, qoq_column, "Quarter-over-quarter changes", f"{metric_label} · available P6 comparisons.", percent=metric_type == "FLOW", percentage_points=metric_type == "MARGIN", color_column="company_label")
+        _chart_panel(
+            growth,
+            qoq_column,
+            "Quarter-over-quarter changes",
+            f"{metric_label} · available P6 comparisons.",
+            percent=metric_type == "FLOW",
+            percentage_points=metric_type == "MARGIN",
+            color_column="company_label",
+        )
     with yoy_col:
-        _chart_panel(growth, yoy_column, "Year-over-year changes", f"{metric_label} · available P6 comparisons.", percent=metric_type == "FLOW", percentage_points=metric_type == "MARGIN", color_column="company_label")
+        _chart_panel(
+            growth,
+            yoy_column,
+            "Year-over-year changes",
+            f"{metric_label} · available P6 comparisons.",
+            percent=metric_type == "FLOW",
+            percentage_points=metric_type == "MARGIN",
+            color_column="company_label",
+        )
 
     with _panel("How to interpret", "Descriptive only"):
-        st.write("No AI exposure taxonomy or matched control group exists. The analysis does not control for macroeconomic conditions, acquisitions, prices, product mix, or accounting changes and does not estimate a counterfactual. OCF/CapEx and R&D coverage is incomplete; reporting dates are not perfectly aligned.")
+        st.write(
+            "No AI exposure taxonomy or matched control group exists. The analysis does not control for macroeconomic conditions, acquisitions, prices, product mix, or accounting changes and does not estimate a counterfactual. OCF/CapEx and R&D coverage is incomplete; reporting dates are not perfectly aligned."
+        )
 
 
 def _show_data_explorer(data: Mapping[str, object], minimum: date, maximum: date) -> None:
@@ -879,7 +1077,9 @@ def _show_data_explorer(data: Mapping[str, object], minimum: date, maximum: date
         if metric_filter != "All metrics":
             frame = frame.loc[frame["metric_code"].eq(metric_filter)]
         frame = frame.sort_values(["company", "period_end", "metric_code"], kind="mergesort")
-        st.caption(f"{len(frame):,} reported observations match these filters. Values retain source units and filing provenance.")
+        st.caption(
+            f"{len(frame):,} reported observations match these filters. Values retain source units and filing provenance."
+        )
     else:
         frame = _table(data, "company_metric_coverage").copy()
         if company_filter != "All companies":
@@ -887,13 +1087,20 @@ def _show_data_explorer(data: Mapping[str, object], minimum: date, maximum: date
         if metric_filter != "All metrics":
             frame = frame.loc[frame["metric_code"].eq(metric_filter)]
         frame = frame.loc[frame["missing_periods"].gt(0)]
-        st.caption("Missing-period counts summarize the full P5 source window; individual blank facts are not written as fabricated observation rows.")
+        st.caption(
+            "Missing-period counts summarize the full P5 source window; individual blank facts are not written as fabricated observation rows."
+        )
 
     summary_columns = st.columns([3, 3, 3, 3], gap="small")
     for column, label, value in zip(
         summary_columns,
         ["Rows in view", "Companies in view", "Metrics in view", "Period scope"],
-        [f"{len(frame):,}", f"{frame['company'].nunique():,}", f"{frame['metric_code'].nunique():,}", f"{start:%Y-%m} – {end:%Y-%m}" if availability == "Reported" else "Full P5 source window"],
+        [
+            f"{len(frame):,}",
+            f"{frame['company'].nunique():,}",
+            f"{frame['metric_code'].nunique():,}",
+            f"{start:%Y-%m} – {end:%Y-%m}" if availability == "Reported" else "Full P5 source window",
+        ],
     ):
         with column:
             with st.container(border=True):
@@ -904,15 +1111,42 @@ def _show_data_explorer(data: Mapping[str, object], minimum: date, maximum: date
     page_number = st.number_input("Table page", min_value=1, max_value=page_count, value=1, step=1)
     page = frame.iloc[(page_number - 1) * size : page_number * size].copy()
     panel_title = "Observed source records" if availability == "Reported" else "Missing source coverage"
-    panel_detail = "Filtered actual SEC XBRL facts with filing provenance." if availability == "Reported" else "P5 aggregate counts of company-periods without an available fact."
+    panel_detail = (
+        "Filtered actual SEC XBRL facts with filing provenance."
+        if availability == "Reported"
+        else "P5 aggregate counts of company-periods without an available fact."
+    )
     with _panel(panel_title, panel_detail):
         if page.empty:
             st.info("No rows match the selected company and metric filters.")
         elif availability == "Missing":
             page["metric_code"] = page["metric_code"].map(_metric_name)
-            page = page.rename(columns={"company": "Company", "cik": "CIK", "metric_code": "Metric", "expected_periods": "Expected periods", "observed_periods": "Observed periods", "missing_periods": "Missing periods", "coverage_pct": "Coverage (%)"})
+            page = page.rename(
+                columns={
+                    "company": "Company",
+                    "cik": "CIK",
+                    "metric_code": "Metric",
+                    "expected_periods": "Expected periods",
+                    "observed_periods": "Observed periods",
+                    "missing_periods": "Missing periods",
+                    "coverage_pct": "Coverage (%)",
+                }
+            )
             page["Coverage (%)"] = page["Coverage (%)"].map(lambda value: f"{value:.2f}%")
-            _render_table(page[["Company", "CIK", "Metric", "Expected periods", "Observed periods", "Missing periods", "Coverage (%)"]], max_height="34rem")
+            _render_table(
+                page[
+                    [
+                        "Company",
+                        "CIK",
+                        "Metric",
+                        "Expected periods",
+                        "Observed periods",
+                        "Missing periods",
+                        "Coverage (%)",
+                    ]
+                ],
+                max_height="34rem",
+            )
         else:
             page["metric_code"] = page["metric_code"].map(_metric_name)
             page["period_end"] = page["period_end"].dt.strftime("%Y-%m-%d")
@@ -932,11 +1166,25 @@ def _show_data_explorer(data: Mapping[str, object], minimum: date, maximum: date
                     "calculation_method": "Fact method",
                 }
             )
-            visible = ["Company", "CIK", "SEC FY", "SEC quarter", "Actual period end", "Metric", "Reported value", "Unit", "SEC tag", "Accession", "Fact method"]
+            visible = [
+                "Company",
+                "CIK",
+                "SEC FY",
+                "SEC quarter",
+                "Actual period end",
+                "Metric",
+                "Reported value",
+                "Unit",
+                "SEC tag",
+                "Accession",
+                "Fact method",
+            ]
             _render_table(page[visible], max_height="34rem")
 
     with st.expander("About this dataset"):
-        st.markdown("**Source**  Public SEC XBRL quarterly datasets, 2023 Q1–2026 Q2.\n\n**Coverage**  Twelve public companies; source availability varies by metric and period.\n\n**Provenance**  Observed facts retain SEC tag, accession, taxonomy version, unit, and calculation method.")
+        st.markdown(
+            "**Source**  Public SEC XBRL quarterly datasets, 2023 Q1–2026 Q2.\n\n**Coverage**  Twelve public companies; source availability varies by metric and period.\n\n**Provenance**  Observed facts retain SEC tag, accession, taxonomy version, unit, and calculation method."
+        )
         roster = _table(data, "period_kpis")[["company", "cik"]].drop_duplicates().sort_values("company")
         _render_table(roster.rename(columns={"company": "Company", "cik": "CIK"}), max_height="18rem")
         metric_descriptions = [
@@ -953,23 +1201,66 @@ def _show_data_explorer(data: Mapping[str, object], minimum: date, maximum: date
         _render_table(pd.DataFrame(metric_descriptions, columns=["Standardized metric", "Definition"]))
 
 
-def _show_methodology() -> None:
+def _show_methodology(data: Mapping[str, object]) -> None:
+    coverage = coverage_summary(dict(data))
     _page_header(
         "Methodology",
         "From public SEC filing facts to validated company-period analytics.",
         "Architecture and evidence",
     )
-    st.write("FinSight keeps source extraction, normalization, database analytics, validation, and presentation as distinct stages. Each layer consumes the preceding layer’s artifacts; the dashboard does not recalculate P2–P6 measures.")
+    st.write(
+        "FinSight keeps source extraction, normalization, database analytics, validation, and presentation as distinct stages. Each layer consumes the preceding layer’s artifacts; the dashboard does not recalculate P2–P6 measures."
+    )
 
     stages = [
-        ("SEC", "Data ingestion", "Quarterly SEC XBRL datasets provide submissions, numeric facts, taxonomy tags, and presentation relationships.", "Source datasets present: 2023 Q1–2026 Q2"),
-        ("P2", "XBRL normalization", "Selected facts are mapped into standardized company, period, metric, unit, and provenance records.", "COMPLETE · 12 companies · 1,151 financial facts"),
-        ("DB", "PostgreSQL storage", "Relational tables and constraints store normalized facts and source relationships.", "COMPLETE · 168 periods"),
-        ("P3", "SQL analytics", "Views supply margins, growth, variances, annual trends, and comparison inputs.", "COMPLETE · analytical views validated"),
-        ("P4", "Python KPI analytics", "Pandas exports SQL results and actual observations to reproducible CSV artifacts.", "COMPLETE · 10 outputs validated"),
-        ("P5", "Data quality validation", "Source reconciliation, chronology, fact keys, units, coverage, and P4/P3 agreement are checked.", "PASS · 33 pass · 11 expected sparsity · 0 warnings/failures"),
-        ("P6", "AI-era descriptive analysis", "Existing P4 actuals are compared by actual dates; summary medians preserve documented row and endpoint weighting.", "COMPLETE · descriptive only; no causal inference"),
-        ("P7", "Dashboard", "Streamlit presents existing verified analytics and quality reports for interactive exploration.", "COMPLETE · read-only presentation layer"),
+        (
+            "SEC",
+            "Data ingestion",
+            "Quarterly SEC XBRL datasets provide submissions, numeric facts, taxonomy tags, and presentation relationships.",
+            f"Period ends covered: {coverage['first_period_end']} to {coverage['last_period_end']}",
+        ),
+        (
+            "P2",
+            "XBRL normalization",
+            "Selected facts are mapped into standardized company, period, metric, unit, and provenance records.",
+            f"COMPLETE · {coverage['companies']} companies · {coverage['facts']:,} financial facts",
+        ),
+        (
+            "DB",
+            "PostgreSQL storage",
+            "Relational tables and constraints store normalized facts and source relationships.",
+            f"COMPLETE · {coverage['periods']} periods",
+        ),
+        (
+            "P3",
+            "SQL analytics",
+            "Views supply margins, growth, variances, annual trends, and comparison inputs.",
+            "COMPLETE · analytical views validated",
+        ),
+        (
+            "P4",
+            "Python KPI analytics",
+            "Pandas exports SQL results and actual observations to reproducible CSV artifacts.",
+            "COMPLETE · 10 outputs validated",
+        ),
+        (
+            "P5",
+            "Data quality validation",
+            "Source reconciliation, chronology, fact keys, units, coverage, and P4/P3 agreement are checked.",
+            f"{coverage['p5_status']} · {coverage['p5_counts']}",
+        ),
+        (
+            "P6",
+            "AI-era descriptive analysis",
+            "Existing P4 actuals are compared by actual dates; summary medians preserve documented row and endpoint weighting.",
+            "COMPLETE · descriptive only; no causal inference",
+        ),
+        (
+            "P7",
+            "Dashboard",
+            "Streamlit presents existing verified analytics and quality reports for interactive exploration.",
+            "COMPLETE · read-only presentation layer",
+        ),
     ]
     st.subheader("Pipeline architecture")
     for index, (code, name, purpose, evidence) in enumerate(stages):
@@ -987,11 +1278,26 @@ def _show_methodology() -> None:
 
     st.subheader("Analytical handling")
     handling = [
-        ("Source facts", "Direct reported facts and guarded YTD-difference derivations retain tags, accessions, units, and calculation methods."),
-        ("Chronology", "Actual period_end determines ordering. SEC fiscal-year and quarter labels remain reported identifiers, including NVIDIA’s January year-end."),
-        ("Missing observations", "Nulls and sparse metrics remain visible. The pipeline does not interpolate, zero-fill, annualize partial flows, or synthesize Q4 flows."),
-        ("Growth", "P3/P4 comparison values are used as supplied. Percentage change uses the absolute prior-value magnitude; loss-period changes are directional, not conventional positive-base growth."),
-        ("AI-era summaries", "QoQ/YoY medians pool available company-period comparison rows. Endpoint medians use one beginning-to-end observation per company, with flow endpoint changes rounded to four decimals before aggregation."),
+        (
+            "Source facts",
+            "Direct reported facts and guarded YTD-difference derivations retain tags, accessions, units, and calculation methods.",
+        ),
+        (
+            "Chronology",
+            "Actual period_end determines ordering. SEC fiscal-year and quarter labels remain reported identifiers, including NVIDIA’s January year-end.",
+        ),
+        (
+            "Missing observations",
+            "Nulls and sparse metrics remain visible. The pipeline does not interpolate, zero-fill, annualize partial flows, or synthesize Q4 flows.",
+        ),
+        (
+            "Growth",
+            "P3/P4 comparison values are used as supplied. Percentage change uses the absolute prior-value magnitude; loss-period changes are directional, not conventional positive-base growth.",
+        ),
+        (
+            "AI-era summaries",
+            "QoQ/YoY medians pool available company-period comparison rows. Endpoint medians use one beginning-to-end observation per company, with flow endpoint changes rounded to four decimals before aggregation.",
+        ),
     ]
     for offset in (0, 3):
         columns = st.columns(3, gap="medium")
@@ -1000,10 +1306,13 @@ def _show_methodology() -> None:
                 with _panel(topic, "Data handling principle"):
                     st.write(explanation)
     with st.expander("Project documentation"):
-        st.write("Detailed source documentation is maintained in the project docs directory: data dictionary, financial concept mapping, quarterly-data method, P5 validation, and P6 analysis and limitations.")
+        st.write(
+            "Detailed source documentation is maintained in the project docs directory: data dictionary, financial concept mapping, quarterly-data method, P5 validation, and P6 analysis and limitations."
+        )
 
 
-def _show_about() -> None:
+def _show_about(data: Mapping[str, object]) -> None:
+    coverage = coverage_summary(dict(data))
     _page_header(
         "About FinSight",
         "A public-data analytics project built to make financial reporting easier to inspect and explain.",
@@ -1012,17 +1321,21 @@ def _show_about() -> None:
     about, purpose = st.columns([6, 6], gap="medium")
     with about:
         with _panel("What is FinSight?", "Project overview"):
-            st.write("FinSight turns public-company SEC XBRL filings into normalized financial records, validated SQL/Python outputs, and an interactive research interface.")
+            st.write(
+                "FinSight turns public-company SEC XBRL filings into normalized financial records, validated SQL/Python outputs, and an interactive research interface."
+            )
     with purpose:
         with _panel("Why it was built", "The problem it addresses"):
-            st.write("Public filings are difficult to compare consistently. FinSight demonstrates an auditable path to company-period metrics while keeping provenance, nulls, and limitations visible.")
+            st.write(
+                "Public filings are difficult to compare consistently. FinSight demonstrates an auditable path to company-period metrics while keeping provenance, nulls, and limitations visible."
+            )
 
     st.subheader("Milestone record")
     milestones = [
         ("P2", "SEC normalization and relational foundation", "COMPLETE"),
         ("P3", "SQL analytical views", "COMPLETE"),
         ("P4", "Python KPI analytics", "COMPLETE"),
-        ("P5", "Data-quality validation", "COMPLETE · PASS"),
+        ("P5", "Data-quality validation", f"COMPLETE · {coverage['p5_status']}"),
         ("P6", "AI-era descriptive analysis", "COMPLETE · NON-CAUSAL"),
         ("P7", "Interactive dashboard and product UX", "COMPLETE"),
     ]
@@ -1035,9 +1348,95 @@ def _show_about() -> None:
             st.caption("P2–P7 pipeline status: complete and documented.")
     with limitations:
         with _panel("Limitations", "Interpret results within scope"):
-            st.markdown("- Twelve-company sample; not representative or AI-exposure matched.\n- Source coverage varies; missing facts are not imputed.\n- No AI adoption measure or causal identification.\n- No budget or synthetic operational dataset is included.")
+            st.markdown(
+                f"- {coverage['companies']}-company sample; not representative or AI-exposure matched.\n- Source coverage varies; missing facts are not imputed.\n- No AI adoption measure or causal identification.\n- No budget or synthetic operational dataset is included."
+            )
     with _panel("Possible future extensions", "Not implemented in this release"):
-        st.write("Richer forecasting, anomaly detection, scenario analysis, broader company coverage, and additional verified data sources remain potential future work.")
+        st.write(
+            "Richer forecasting, anomaly detection, scenario analysis, broader company coverage, and additional verified data sources remain potential future work."
+        )
+
+
+@st.cache_data(show_spinner=False)
+def _load_provenance_facts() -> pd.DataFrame | None:
+    return load_provenance_facts(PROCESSED_DIR)
+
+
+def _show_provenance() -> None:
+    _page_header(
+        "Fact Provenance",
+        "Every number traces back to specific SEC filings and a stated calculation.",
+        "Source lineage",
+    )
+    facts = _load_provenance_facts()
+    if facts is None:
+        st.info(f"The P2 artifact financial_facts.csv was not found in {PROCESSED_DIR}; run the build stage first.")
+        return
+    left, middle, right = st.columns(3)
+    with left:
+        company = st.selectbox("Company", sorted(facts["company"].unique()), key="prov_company")
+    selected = facts.loc[facts["company"].eq(company)]
+    with middle:
+        metric = st.selectbox(
+            "Metric", sorted(selected["metric"].unique()), format_func=_metric_name, key="prov_metric"
+        )
+    selected = selected.loc[selected["metric"].eq(metric)].sort_values("period_end")
+    with right:
+        by_label = {
+            f"FY{row.fiscal_year} {row.fiscal_quarter} ({row.period_end:%Y-%m-%d})": index
+            for index, row in selected.iterrows()
+        }
+        options = list(by_label)
+        chosen = st.selectbox("Period", options, index=len(options) - 1, key="prov_period")
+    fact = selected.loc[by_label[chosen]]
+
+    value, method, source = st.columns(3)
+    value.metric(
+        "Reported value", format_financial(float(fact["value"])), help=f"Exact: {fact['value']} {fact['unit']}"
+    )
+    method.metric("Calculation", fact["calculation_method"].replace("_", " "))
+    source.metric("XBRL concept", fact["source_tag"], help=f"Taxonomy {fact['taxonomy_version']}")
+    st.markdown(
+        f"**How this value was produced:** {DERIVATIONS.get(fact['calculation_method'], fact['calculation_method'])}"
+    )
+
+    rows = [
+        (
+            "Current filing" if fact["calculation_method"] == "ytd_difference" else "Filing",
+            fact["source_adsh"].split("|")[0],
+            fact["source_ddate"],
+            fact["source_qtrs"],
+            fact["source_value"],
+        ),
+    ]
+    if fact["calculation_method"] == "ytd_difference":
+        rows.append(
+            (
+                "Prior YTD filing",
+                fact["prior_source_adsh"],
+                fact["prior_source_ddate"],
+                fact["prior_source_qtrs"].split(".")[0],
+                fact["prior_source_value"],
+            )
+        )
+        recomputed = Decimal(fact["source_value"]) - Decimal(fact["prior_source_value"])
+        if recomputed == Decimal(fact["value"]):
+            st.success(
+                f"Recomputed {fact['source_value']} - {fact['prior_source_value']} = {recomputed}: matches the stored value."
+            )
+        else:
+            st.error(f"Recomputed difference {recomputed} does not match the stored value {fact['value']}.")
+    table = pd.DataFrame(rows, columns=["Role", "Accession", "Period end (ddate)", "SEC qtrs", "Value"])
+    st.dataframe(table, hide_index=True, width="stretch")
+    for role, accession, *_ in rows:
+        try:
+            st.markdown(f"- {role}: [{accession} on SEC EDGAR]({edgar_filing_index_url(fact['cik'], accession)})")
+        except InvalidRequestError:
+            st.markdown(f"- {role}: {accession}")
+    st.caption(
+        "Values come from the SEC Financial Statement Data Sets (num.txt) for the consolidated entity "
+        "(no segments, no co-registrant). Links open the filing index on SEC EDGAR."
+    )
 
 
 def _show_data_quality(data: Mapping[str, object], companies: list[str]) -> None:
@@ -1052,17 +1451,33 @@ def _show_data_quality(data: Mapping[str, object], companies: list[str]) -> None
     columns = st.columns(4)
     for column, (label, key) in zip(
         columns,
-        [("PASS", "PASS"), ("Expected sparsity", "EXPECTED SPARSITY"), ("Warnings", "WARNING"), ("Failures", "FAILURE")],
+        [
+            ("PASS", "PASS"),
+            ("Expected sparsity", "EXPECTED SPARSITY"),
+            ("Warnings", "WARNING"),
+            ("Failures", "FAILURE"),
+        ],
     ):
         column.metric(label, counts[key])
     definitions, chronology = st.columns([8, 4], gap="medium")
     with definitions:
         with _panel("Validation outcome", "How to interpret the P5 status"):
-            st.markdown("**PASS** means checks completed successfully. **Expected sparsity** reflects source coverage limits. **Warnings** and **failures** are unresolved findings; the verified run has none.")
-            st.caption("Expected sparsity means an SEC fact or comparison baseline is unavailable. Null values are not treated as zero or imputed.")
+            st.markdown(
+                "**PASS** means checks completed successfully. **Expected sparsity** reflects source coverage limits. **Warnings** and **failures** are unresolved findings"
+                + (
+                    "; this report has none."
+                    if counts["WARNING"] + counts["FAILURE"] == 0
+                    else "; see the findings table below."
+                )
+            )
+            st.caption(
+                "Expected sparsity means an SEC fact or comparison baseline is unavailable. Null values are not treated as zero or imputed."
+            )
     with chronology:
         with _panel("NVIDIA chronology", "Validator correction"):
-            st.write("SEC labels were preserved. Chronology now uses actual period_end dates instead of fiscal-year arithmetic; the source dataset was not corrupted.")
+            st.write(
+                "SEC labels were preserved. Chronology now uses actual period_end dates instead of fiscal-year arithmetic; the source dataset was not corrupted."
+            )
 
     findings = _table(data, "p5_findings").copy()
 
@@ -1083,9 +1498,7 @@ def _show_data_quality(data: Mapping[str, object], companies: list[str]) -> None
         return "Financial fact validation"
 
     findings["topic"] = findings["check"].map(_quality_topic)
-    topic_counts = (
-        findings.groupby(["topic", "category"]).size().unstack(fill_value=0).reset_index()
-    )
+    topic_counts = findings.groupby(["topic", "category"]).size().unstack(fill_value=0).reset_index()
     for count_name in ("PASS", "EXPECTED SPARSITY", "WARNING", "FAILURE"):
         if count_name not in topic_counts.columns:
             topic_counts[count_name] = 0
@@ -1093,22 +1506,32 @@ def _show_data_quality(data: Mapping[str, object], companies: list[str]) -> None
     checks_col, checks_context = st.columns([8, 4], gap="medium")
     with checks_col:
         with _panel("Validation checks", "P5 checks grouped by what they verify."):
-            _render_table(topic_counts.rename(columns={"topic": "Validation category", "PASS": "Pass", "EXPECTED SPARSITY": "Expected sparsity", "WARNING": "Warnings", "FAILURE": "Failures"}))
+            _render_table(
+                topic_counts.rename(
+                    columns={
+                        "topic": "Validation category",
+                        "PASS": "Pass",
+                        "EXPECTED SPARSITY": "Expected sparsity",
+                        "WARNING": "Warnings",
+                        "FAILURE": "Failures",
+                    }
+                )
+            )
     with checks_context:
         with _panel("Quality principles", "Source-to-output controls"):
-            st.markdown("Source reconciliation\n\nActual-date period validation\n\nDuplicate-key detection\n\nUnit/sign checks\n\nQ4 flow preservation\n\nP3/P4 consistency")
+            st.markdown(
+                "Source reconciliation\n\nActual-date period validation\n\nDuplicate-key detection\n\nUnit/sign checks\n\nQ4 flow preservation\n\nP3/P4 consistency"
+            )
 
     filter_companies, filter_metrics = st.columns([6, 6], gap="medium")
     with filter_companies:
-        companies = st.multiselect("Companies for coverage view", companies, default=companies[:4], key="quality_companies")
+        companies = st.multiselect(
+            "Companies for coverage view", companies, default=companies[:4], key="quality_companies"
+        )
     coverage = _table(data, "company_metric_coverage")
     coverage = coverage.loc[coverage["company"].isin(companies)]
     metrics = sorted(coverage["metric_code"].dropna().unique())
-    default_metrics = [
-        metric
-        for metric in ("REVENUE", "OPERATING_CASH_FLOW", "CAPEX", "R_AND_D")
-        if metric in metrics
-    ]
+    default_metrics = [metric for metric in ("REVENUE", "OPERATING_CASH_FLOW", "CAPEX", "R_AND_D") if metric in metrics]
     with filter_metrics:
         selected_metrics = st.multiselect(
             "Coverage metrics",
@@ -1131,16 +1554,43 @@ def _show_data_quality(data: Mapping[str, object], companies: list[str]) -> None
             color_discrete_sequence=THEMES["dark" if st.session_state["dark_mode"] else "light"]["palette"],
         )
         theme = THEMES["dark" if st.session_state["dark_mode"] else "light"]
-        figure.update_layout(template={"layout": {"font": {"color": theme["text"]}, "yaxis": {"gridcolor": theme["grid"]}}}, paper_bgcolor=theme["surface"], plot_bgcolor=theme["surface"], height=420, margin={"l": 10, "r": 10, "t": 20, "b": 10}, yaxis={"range": [0, 100], "gridcolor": theme["grid"]}, showlegend=True)
+        figure.update_layout(
+            template={"layout": {"font": {"color": theme["text"]}, "yaxis": {"gridcolor": theme["grid"]}}},
+            paper_bgcolor=theme["surface"],
+            plot_bgcolor=theme["surface"],
+            height=420,
+            margin={"l": 10, "r": 10, "t": 20, "b": 10},
+            yaxis={"range": [0, 100], "gridcolor": theme["grid"]},
+            showlegend=True,
+        )
         with _panel("Company-level coverage", "Observed source periods as a share of expected periods."):
             st.plotly_chart(figure, width="stretch", theme=None, config={"displayModeBar": False, "responsive": True})
-            coverage_display = coverage.rename(columns={"company": "Company", "cik": "CIK", "metric_label": "Metric", "expected_periods": "Expected periods", "observed_periods": "Observed periods", "missing_periods": "Missing periods", "coverage_pct": "Coverage (%)"}).copy()
+            coverage_display = coverage.rename(
+                columns={
+                    "company": "Company",
+                    "cik": "CIK",
+                    "metric_label": "Metric",
+                    "expected_periods": "Expected periods",
+                    "observed_periods": "Observed periods",
+                    "missing_periods": "Missing periods",
+                    "coverage_pct": "Coverage (%)",
+                }
+            ).copy()
             coverage_display["Coverage (%)"] = coverage_display["Coverage (%)"].map(lambda value: f"{value:.2f}%")
             _render_table(coverage_display)
 
     quarter_coverage = _table(data, "quarter_metric_coverage")
     quarter_coverage = quarter_coverage.loc[quarter_coverage["metric_code"].isin(selected_metrics)]
-    quarter_coverage = quarter_coverage.rename(columns={"fiscal_quarter": "SEC quarter", "metric_code": "Metric", "expected_periods": "Expected periods", "observed_periods": "Observed periods", "missing_periods": "Missing periods", "coverage_pct": "Coverage (%)"}).copy()
+    quarter_coverage = quarter_coverage.rename(
+        columns={
+            "fiscal_quarter": "SEC quarter",
+            "metric_code": "Metric",
+            "expected_periods": "Expected periods",
+            "observed_periods": "Observed periods",
+            "missing_periods": "Missing periods",
+            "coverage_pct": "Coverage (%)",
+        }
+    ).copy()
     quarter_coverage["Metric"] = quarter_coverage["Metric"].map(_metric_name)
     quarter_coverage["Coverage (%)"] = quarter_coverage["Coverage (%)"].map(lambda value: f"{value:.2f}%")
     with _panel("Quarter-level coverage", "Source availability by reported SEC quarter."):
@@ -1148,7 +1598,16 @@ def _show_data_quality(data: Mapping[str, object], companies: list[str]) -> None
     with st.expander("Detailed P5 validation findings"):
         detail = findings[["category", "check", "expected", "observed"]].copy()
         detail["check"] = detail["check"].str.replace("_", " ").str.capitalize()
-        _render_table(detail.rename(columns={"category": "Result", "check": "Validation check", "expected": "Expected", "observed": "Observed"}))
+        _render_table(
+            detail.rename(
+                columns={
+                    "category": "Result",
+                    "check": "Validation check",
+                    "expected": "Expected",
+                    "observed": "Observed",
+                }
+            )
+        )
 
 
 try:
@@ -1197,7 +1656,11 @@ for group, pages in NAVIGATION.items():
 
 with st.sidebar.container(border=True):
     st.markdown("**Data coverage**")
-    st.markdown("12 public companies\n\n2023–2026 · SEC XBRL")
+    _sidebar_coverage = coverage_summary(dict(dashboard_data))
+    st.markdown(
+        f"{_sidebar_coverage['companies']} public companies\n\n"
+        f"{_sidebar_coverage['first_period_end']:%Y}–{_sidebar_coverage['last_period_end']:%Y} · SEC XBRL"
+    )
 
 page = st.session_state["page"]
 _topbar(page)
@@ -1216,9 +1679,11 @@ elif page == "AI-Era Analysis":
     _show_ai_era(dashboard_data, companies, minimum_period, maximum_period)
 elif page == "Data Explorer":
     _show_data_explorer(dashboard_data, minimum_period, maximum_period)
+elif page == "Fact Provenance":
+    _show_provenance()
 elif page == "Data Quality":
     _show_data_quality(dashboard_data, companies)
 elif page == "Methodology":
-    _show_methodology()
+    _show_methodology(dashboard_data)
 else:
-    _show_about()
+    _show_about(dashboard_data)

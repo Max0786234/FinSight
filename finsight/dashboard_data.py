@@ -1,12 +1,11 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Iterable
 from datetime import date
 from pathlib import Path
-from typing import Iterable
 
 import pandas as pd
-
 
 ANALYTICS_ARTIFACTS = {
     "observations": (
@@ -38,7 +37,16 @@ ANALYTICS_ARTIFACTS = {
     ),
     "profitability": (
         "profitability_analysis.csv",
-        ("company", "cik", "period_end", "revenue", "operating_income", "net_income", "operating_margin_pct", "net_margin_pct"),
+        (
+            "company",
+            "cik",
+            "period_end",
+            "revenue",
+            "operating_income",
+            "net_income",
+            "operating_margin_pct",
+            "net_margin_pct",
+        ),
     ),
     "variance": (
         "variance_inputs.csv",
@@ -66,7 +74,18 @@ ANALYTICS_ARTIFACTS = {
     ),
     "ai_trajectories": (
         "ai_era_company_trajectories.csv",
-        ("company", "cik", "fiscal_year", "fiscal_quarter", "period_end", "revenue", "operating_income", "net_income", "operating_margin_pct", "net_margin_pct"),
+        (
+            "company",
+            "cik",
+            "fiscal_year",
+            "fiscal_quarter",
+            "period_end",
+            "revenue",
+            "operating_income",
+            "net_income",
+            "operating_margin_pct",
+            "net_margin_pct",
+        ),
     ),
     "ai_growth": (
         "ai_era_growth_analysis.csv",
@@ -74,11 +93,28 @@ ANALYTICS_ARTIFACTS = {
     ),
     "ai_profitability": (
         "ai_era_profitability_analysis.csv",
-        ("company", "cik", "period_end", "revenue", "operating_income", "net_income", "operating_margin_pct", "net_margin_pct"),
+        (
+            "company",
+            "cik",
+            "period_end",
+            "revenue",
+            "operating_income",
+            "net_income",
+            "operating_margin_pct",
+            "net_margin_pct",
+        ),
     ),
     "ai_summary": (
         "ai_era_cross_company_summary.csv",
-        ("metric_code", "metric_type", "observed_values", "coverage_pct", "median_company_beginning_to_end_change_pct", "median_qoq_change_pct", "median_yoy_change_pct"),
+        (
+            "metric_code",
+            "metric_type",
+            "observed_values",
+            "coverage_pct",
+            "median_company_beginning_to_end_change_pct",
+            "median_qoq_change_pct",
+            "median_yoy_change_pct",
+        ),
     ),
 }
 
@@ -106,10 +142,7 @@ def read_csv_artifact(path: Path, required_columns: Iterable[str]) -> pd.DataFra
     frame = pd.read_csv(path, dtype={"cik": "string"})
     missing = sorted(set(required_columns).difference(frame.columns))
     if missing:
-        raise DashboardDataError(
-            f"Dashboard artifact {path.name} is missing required columns: "
-            + ", ".join(missing)
-        )
+        raise DashboardDataError(f"Dashboard artifact {path.name} is missing required columns: " + ", ".join(missing))
 
     for column in ("period_end", "latest_period_end"):
         if column in frame.columns:
@@ -124,6 +157,9 @@ def load_dashboard_data(analytics_dir: Path, quality_dir: Path) -> dict[str, obj
     for key, (filename, required_columns) in QUALITY_ARTIFACTS.items():
         data[key] = read_csv_artifact(quality_dir / filename, required_columns)
 
+    ratios_path = analytics_dir / "financial_ratios.csv"
+    data["ratios"] = read_csv_artifact(ratios_path, ("company", "cik", "period_end")) if ratios_path.is_file() else None
+
     summary_path = quality_dir / "p5_summary.json"
     if not summary_path.is_file():
         raise DashboardDataError(f"Required dashboard artifact is missing: {summary_path}")
@@ -132,6 +168,36 @@ def load_dashboard_data(analytics_dir: Path, quality_dir: Path) -> dict[str, obj
     except json.JSONDecodeError as error:
         raise DashboardDataError(f"Dashboard artifact {summary_path.name} is not valid JSON") from error
     return data
+
+
+def load_provenance_facts(processed_dir: Path) -> pd.DataFrame | None:
+    """P2 normalized facts with their source columns, for the provenance page (optional artifact)."""
+    path = processed_dir / "financial_facts.csv"
+    if not path.is_file():
+        return None
+    frame = pd.read_csv(path, dtype=str, keep_default_na=False)
+    frame["period_end"] = pd.to_datetime(frame["period_end"], errors="raise")
+    return frame
+
+
+def coverage_summary(data: dict[str, object]) -> dict[str, object]:
+    """Headline numbers derived from the loaded artifacts, never typed into the UI."""
+    observations = data["observations"]
+    p5 = data["p5_summary"]
+    counts = p5.get("counts", {})
+    return {
+        "companies": int(observations["cik"].nunique()),
+        "facts": len(observations),
+        "periods": int(observations[["cik", "period_end"]].drop_duplicates().shape[0]),
+        "metrics": int(observations["metric_code"].nunique()),
+        "first_period_end": observations["period_end"].min().date(),
+        "last_period_end": observations["period_end"].max().date(),
+        "p5_status": p5.get("overall_status", "UNKNOWN"),
+        "p5_counts": (
+            f"{counts.get('PASS', 0)} pass · {counts.get('EXPECTED SPARSITY', 0)} expected sparsity · "
+            f"{counts.get('WARNING', 0)} warnings · {counts.get('FAILURE', 0)} failures"
+        ),
+    }
 
 
 def filter_periods(
