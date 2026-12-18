@@ -1,0 +1,9 @@
+metric_code,metric_type,companies_in_universe,companies_with_observations,companies_with_comparable_endpoints,period_cells,observed_values,coverage_pct,median_company_beginning_to_end_change_pct,median_company_beginning_to_end_change_pp,median_qoq_change_pct,median_qoq_change_pp,median_yoy_change_pct,median_yoy_change_pp
+REVENUE,FLOW,12,12,12,159,121,76.1006,40.5890,,3.9051,,12.5195,
+OPERATING_INCOME,FLOW,12,12,12,159,121,76.1006,69.6976,,3.8001,,21.3461,
+NET_INCOME,FLOW,12,12,12,159,121,76.1006,200.5149,,7.1550,,25.5560,
+OPERATING_CASH_FLOW,FLOW,12,12,12,159,105,66.0377,92.8815,,15.5009,,22.7105,
+CAPEX,FLOW,12,12,12,159,102,64.1509,194.3941,,8.9393,,52.8957,
+R_AND_D,FLOW,12,11,11,159,111,69.8113,39.6378,,1.8276,,10.0000,
+OPERATING_MARGIN_PCT,MARGIN,12,12,12,159,121,76.1006,,4.7650,,0.1072,,1.9075
+NET_MARGIN_PCT,MARGIN,12,12,12,159,121,76.1006,,10.2653,,0.0902,,2.3191

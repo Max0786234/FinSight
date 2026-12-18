@@ -1,0 +1,12 @@
+output,status,expected_rows,actual_rows,mismatches,duplicate_keys,missing_company,missing_period
+company_kpi_observations,pass,1151,1151,0,0,0,0
+company_period_kpis,pass,124,124,0,0,0,0
+company_kpi_summary,pass,104,104,0,0,0,0
+growth_analysis,pass,372,372,0,0,0,0
+profitability_analysis,pass,124,124,0,0,0,0
+cash_flow_analysis,pass,327,327,0,0,0,0
+cash_position_analysis,pass,158,158,0,0,0,0
+annual_trends,pass,432,432,0,0,0,0
+variance_inputs,pass,699,699,0,0,0,0
+time_series_inputs,pass,1151,1151,0,0,0,0
+financial_ratios,pass,168,168,0,0,0,0

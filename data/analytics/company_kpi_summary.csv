@@ -1,0 +1,105 @@
+company,cik,fiscal_year,fiscal_quarter,latest_period_end,metric_code,description,data_type,latest_value,unit,source_tag,taxonomy_version,source_adsh,calculation_method
+ORACLE CORP,1341439,2026,Q3,2026-02-28,CAPEX,"Cash paid for property, plant, equipment, or productive assets",FLOW,18635000000.0,USD,PaymentsToAcquirePropertyPlantAndEquipment,us-gaap/2025,0001193125-26-101045|0001193125-25-315925,ytd_difference
+ORACLE CORP,1341439,2026,Q3,2026-02-28,NET_INCOME,Consolidated net income or loss,FLOW,3721000000.0,USD,NetIncomeLoss,us-gaap/2025,0001193125-26-101045,reported_standalone
+ORACLE CORP,1341439,2026,Q3,2026-02-28,OPERATING_CASH_FLOW,Net cash provided by operating activities,FLOW,7151000000.0,USD,NetCashProvidedByUsedInOperatingActivities,us-gaap/2025,0001193125-26-101045|0001193125-25-315925,ytd_difference
+ORACLE CORP,1341439,2026,Q3,2026-02-28,OPERATING_INCOME,Income from operations,FLOW,5464000000.0,USD,OperatingIncomeLoss,us-gaap/2025,0001193125-26-101045,reported_standalone
+ORACLE CORP,1341439,2026,Q3,2026-02-28,R_AND_D,Research and development expense,FLOW,2607000000.0,USD,ResearchAndDevelopmentExpense,us-gaap/2025,0001193125-26-101045,reported_standalone
+ORACLE CORP,1341439,2026,Q3,2026-02-28,REVENUE,Revenue reported on the income statement,FLOW,17190000000.0,USD,RevenueFromContractWithCustomerExcludingAssessedTax,us-gaap/2025,0001193125-26-101045,reported_standalone
+AMAZON COM INC,1018724,2026,Q1,2026-03-31,CAPEX,"Cash paid for property, plant, equipment, or productive assets",FLOW,44203000000.0,USD,PaymentsToAcquireProductiveAssets,us-gaap/2025,0001018724-26-000014,reported_standalone
+AMAZON COM INC,1018724,2026,Q1,2026-03-31,CASH,Cash and cash equivalents at period end,INSTANT,101816000000.0,USD,CashAndCashEquivalentsAtCarryingValue,us-gaap/2025,0001018724-26-000014,reported_instant
+AMAZON COM INC,1018724,2026,Q1,2026-03-31,NET_INCOME,Consolidated net income or loss,FLOW,30255000000.0,USD,NetIncomeLoss,us-gaap/2025,0001018724-26-000014,reported_standalone
+AMAZON COM INC,1018724,2026,Q1,2026-03-31,OPERATING_CASH_FLOW,Net cash provided by operating activities,FLOW,26032000000.0,USD,NetCashProvidedByUsedInOperatingActivities,us-gaap/2025,0001018724-26-000014,reported_standalone
+AMAZON COM INC,1018724,2026,Q1,2026-03-31,OPERATING_INCOME,Income from operations,FLOW,23852000000.0,USD,OperatingIncomeLoss,us-gaap/2025,0001018724-26-000014,reported_standalone
+AMAZON COM INC,1018724,2026,Q1,2026-03-31,REVENUE,Revenue reported on the income statement,FLOW,181519000000.0,USD,RevenueFromContractWithCustomerExcludingAssessedTax,us-gaap/2025,0001018724-26-000014,reported_standalone
+AMAZON COM INC,1018724,2026,Q1,2026-03-31,TOTAL_ASSETS,Total assets at period end,INSTANT,916630000000.0,USD,Assets,us-gaap/2025,0001018724-26-000014,reported_instant
+NETFLIX INC,1065280,2026,Q1,2026-03-31,CAPEX,"Cash paid for property, plant, equipment, or productive assets",FLOW,196130000.0,USD,PaymentsToAcquirePropertyPlantAndEquipment,us-gaap/2025,0001065280-26-000138,reported_standalone
+NETFLIX INC,1065280,2026,Q1,2026-03-31,CASH,Cash and cash equivalents at period end,INSTANT,12259772000.0,USD,CashAndCashEquivalentsAtCarryingValue,us-gaap/2025,0001065280-26-000138,reported_instant
+NETFLIX INC,1065280,2026,Q1,2026-03-31,NET_INCOME,Consolidated net income or loss,FLOW,5282791000.0,USD,NetIncomeLoss,us-gaap/2025,0001065280-26-000138,reported_standalone
+NETFLIX INC,1065280,2026,Q1,2026-03-31,OPERATING_CASH_FLOW,Net cash provided by operating activities,FLOW,5290205000.0,USD,NetCashProvidedByUsedInOperatingActivities,us-gaap/2025,0001065280-26-000138,reported_standalone
+NETFLIX INC,1065280,2026,Q1,2026-03-31,OPERATING_INCOME,Income from operations,FLOW,3956997000.0,USD,OperatingIncomeLoss,us-gaap/2025,0001065280-26-000138,reported_standalone
+NETFLIX INC,1065280,2026,Q1,2026-03-31,R_AND_D,Research and development expense,FLOW,959696000.0,USD,ResearchAndDevelopmentExpense,us-gaap/2025,0001065280-26-000138,reported_standalone
+NETFLIX INC,1065280,2026,Q1,2026-03-31,REVENUE,Revenue reported on the income statement,FLOW,12249757000.0,USD,Revenues,us-gaap/2025,0001065280-26-000138,reported_standalone
+NETFLIX INC,1065280,2026,Q1,2026-03-31,TOTAL_ASSETS,Total assets at period end,INSTANT,61015914000.0,USD,Assets,us-gaap/2025,0001065280-26-000138,reported_instant
+NETFLIX INC,1065280,2026,Q1,2026-03-31,TOTAL_LIABILITIES,Total liabilities at period end,INSTANT,29889515000.0,USD,Liabilities,us-gaap/2025,0001065280-26-000138,reported_instant
+"TESLA, INC.",1318605,2026,Q1,2026-03-31,CAPEX,"Cash paid for property, plant, equipment, or productive assets",FLOW,2493000000.0,USD,PaymentsToAcquirePropertyPlantAndEquipment,us-gaap/2025,0001628280-26-026673,reported_standalone
+"TESLA, INC.",1318605,2026,Q1,2026-03-31,CASH,Cash and cash equivalents at period end,INSTANT,16603000000.0,USD,CashAndCashEquivalentsAtCarryingValue,us-gaap/2025,0001628280-26-026673,reported_instant
+"TESLA, INC.",1318605,2026,Q1,2026-03-31,NET_INCOME,Consolidated net income or loss,FLOW,477000000.0,USD,NetIncomeLoss,us-gaap/2025,0001628280-26-026673,reported_standalone
+"TESLA, INC.",1318605,2026,Q1,2026-03-31,OPERATING_CASH_FLOW,Net cash provided by operating activities,FLOW,3937000000.0,USD,NetCashProvidedByUsedInOperatingActivities,us-gaap/2025,0001628280-26-026673,reported_standalone
+"TESLA, INC.",1318605,2026,Q1,2026-03-31,OPERATING_INCOME,Income from operations,FLOW,941000000.0,USD,OperatingIncomeLoss,us-gaap/2025,0001628280-26-026673,reported_standalone
+"TESLA, INC.",1318605,2026,Q1,2026-03-31,R_AND_D,Research and development expense,FLOW,1946000000.0,USD,ResearchAndDevelopmentExpense,us-gaap/2025,0001628280-26-026673,reported_standalone
+"TESLA, INC.",1318605,2026,Q1,2026-03-31,REVENUE,Revenue reported on the income statement,FLOW,22387000000.0,USD,RevenueFromContractWithCustomerExcludingAssessedTax,us-gaap/2025,0001628280-26-026673,reported_standalone
+"TESLA, INC.",1318605,2026,Q1,2026-03-31,TOTAL_ASSETS,Total assets at period end,INSTANT,143724000000.0,USD,Assets,us-gaap/2025,0001628280-26-026673,reported_instant
+"TESLA, INC.",1318605,2026,Q1,2026-03-31,TOTAL_LIABILITIES,Total liabilities at period end,INSTANT,58922000000.0,USD,Liabilities,us-gaap/2025,0001628280-26-026673,reported_instant
+"META PLATFORMS, INC.",1326801,2026,Q1,2026-03-31,CAPEX,"Cash paid for property, plant, equipment, or productive assets",FLOW,18997000000.0,USD,PaymentsToAcquirePropertyPlantAndEquipment,us-gaap/2025,0001628280-26-028526,reported_standalone
+"META PLATFORMS, INC.",1326801,2026,Q1,2026-03-31,CASH,Cash and cash equivalents at period end,INSTANT,23426000000.0,USD,CashAndCashEquivalentsAtCarryingValue,us-gaap/2025,0001628280-26-028526,reported_instant
+"META PLATFORMS, INC.",1326801,2026,Q1,2026-03-31,NET_INCOME,Consolidated net income or loss,FLOW,26773000000.0,USD,NetIncomeLoss,us-gaap/2025,0001628280-26-028526,reported_standalone
+"META PLATFORMS, INC.",1326801,2026,Q1,2026-03-31,OPERATING_CASH_FLOW,Net cash provided by operating activities,FLOW,32226000000.0,USD,NetCashProvidedByUsedInOperatingActivities,us-gaap/2025,0001628280-26-028526,reported_standalone
+"META PLATFORMS, INC.",1326801,2026,Q1,2026-03-31,OPERATING_INCOME,Income from operations,FLOW,22872000000.0,USD,OperatingIncomeLoss,us-gaap/2025,0001628280-26-028526,reported_standalone
+"META PLATFORMS, INC.",1326801,2026,Q1,2026-03-31,R_AND_D,Research and development expense,FLOW,17699000000.0,USD,ResearchAndDevelopmentExpense,us-gaap/2025,0001628280-26-028526,reported_standalone
+"META PLATFORMS, INC.",1326801,2026,Q1,2026-03-31,REVENUE,Revenue reported on the income statement,FLOW,56311000000.0,USD,RevenueFromContractWithCustomerExcludingAssessedTax,us-gaap/2025,0001628280-26-028526,reported_standalone
+"META PLATFORMS, INC.",1326801,2026,Q1,2026-03-31,TOTAL_ASSETS,Total assets at period end,INSTANT,395250000000.0,USD,Assets,us-gaap/2025,0001628280-26-028526,reported_instant
+"META PLATFORMS, INC.",1326801,2026,Q1,2026-03-31,TOTAL_LIABILITIES,Total liabilities at period end,INSTANT,151569000000.0,USD,Liabilities,us-gaap/2025,0001628280-26-028526,reported_instant
+ALPHABET INC.,1652044,2026,Q1,2026-03-31,CAPEX,"Cash paid for property, plant, equipment, or productive assets",FLOW,35674000000.0,USD,PaymentsToAcquirePropertyPlantAndEquipment,us-gaap/2025,0001652044-26-000048,reported_standalone
+ALPHABET INC.,1652044,2026,Q1,2026-03-31,CASH,Cash and cash equivalents at period end,INSTANT,38063000000.0,USD,CashAndCashEquivalentsAtCarryingValue,us-gaap/2025,0001652044-26-000048,reported_instant
+ALPHABET INC.,1652044,2026,Q1,2026-03-31,NET_INCOME,Consolidated net income or loss,FLOW,62578000000.0,USD,NetIncomeLoss,us-gaap/2025,0001652044-26-000048,reported_standalone
+ALPHABET INC.,1652044,2026,Q1,2026-03-31,OPERATING_CASH_FLOW,Net cash provided by operating activities,FLOW,45790000000.0,USD,NetCashProvidedByUsedInOperatingActivities,us-gaap/2025,0001652044-26-000048,reported_standalone
+ALPHABET INC.,1652044,2026,Q1,2026-03-31,OPERATING_INCOME,Income from operations,FLOW,39696000000.0,USD,OperatingIncomeLoss,us-gaap/2025,0001652044-26-000048,reported_standalone
+ALPHABET INC.,1652044,2026,Q1,2026-03-31,R_AND_D,Research and development expense,FLOW,17032000000.0,USD,ResearchAndDevelopmentExpense,us-gaap/2025,0001652044-26-000048,reported_standalone
+ALPHABET INC.,1652044,2026,Q1,2026-03-31,REVENUE,Revenue reported on the income statement,FLOW,109896000000.0,USD,Revenues,us-gaap/2025,0001652044-26-000048,reported_standalone
+ALPHABET INC.,1652044,2026,Q1,2026-03-31,TOTAL_ASSETS,Total assets at period end,INSTANT,703919000000.0,USD,Assets,us-gaap/2025,0001652044-26-000048,reported_instant
+ALPHABET INC.,1652044,2026,Q1,2026-03-31,TOTAL_LIABILITIES,Total liabilities at period end,INSTANT,225173000000.0,USD,Liabilities,us-gaap/2025,0001652044-26-000048,reported_instant
+INTEL CORP,50863,2026,Q1,2026-03-31,CAPEX,"Cash paid for property, plant, equipment, or productive assets",FLOW,3636000000.0,USD,PaymentsToAcquirePropertyPlantAndEquipment,us-gaap/2025,0000050863-26-000079,reported_standalone
+INTEL CORP,50863,2026,Q1,2026-03-31,CASH,Cash and cash equivalents at period end,INSTANT,17247000000.0,USD,CashAndCashEquivalentsAtCarryingValue,us-gaap/2025,0000050863-26-000079,reported_instant
+INTEL CORP,50863,2026,Q1,2026-03-31,NET_INCOME,Consolidated net income or loss,FLOW,-3728000000.0,USD,NetIncomeLoss,us-gaap/2025,0000050863-26-000079,reported_standalone
+INTEL CORP,50863,2026,Q1,2026-03-31,OPERATING_CASH_FLOW,Net cash provided by operating activities,FLOW,1096000000.0,USD,NetCashProvidedByUsedInOperatingActivities,us-gaap/2025,0000050863-26-000079,reported_standalone
+INTEL CORP,50863,2026,Q1,2026-03-31,OPERATING_INCOME,Income from operations,FLOW,-3136000000.0,USD,OperatingIncomeLoss,us-gaap/2025,0000050863-26-000079,reported_standalone
+INTEL CORP,50863,2026,Q1,2026-03-31,R_AND_D,Research and development expense,FLOW,3375000000.0,USD,ResearchAndDevelopmentExpense,us-gaap/2025,0000050863-26-000079,reported_standalone
+INTEL CORP,50863,2026,Q1,2026-03-31,REVENUE,Revenue reported on the income statement,FLOW,13577000000.0,USD,RevenueFromContractWithCustomerExcludingAssessedTax,us-gaap/2025,0000050863-26-000079,reported_standalone
+INTEL CORP,50863,2026,Q1,2026-03-31,TOTAL_ASSETS,Total assets at period end,INSTANT,205332000000.0,USD,Assets,us-gaap/2025,0000050863-26-000079,reported_instant
+APPLE INC,320193,2026,Q2,2026-03-31,CAPEX,"Cash paid for property, plant, equipment, or productive assets",FLOW,1971000000.0,USD,PaymentsToAcquirePropertyPlantAndEquipment,us-gaap/2025,0000320193-26-000013|0000320193-26-000006,ytd_difference
+APPLE INC,320193,2026,Q2,2026-03-31,CASH,Cash and cash equivalents at period end,INSTANT,45572000000.0,USD,CashAndCashEquivalentsAtCarryingValue,us-gaap/2025,0000320193-26-000013,reported_instant
+APPLE INC,320193,2026,Q2,2026-03-31,NET_INCOME,Consolidated net income or loss,FLOW,29578000000.0,USD,NetIncomeLoss,us-gaap/2025,0000320193-26-000013,reported_standalone
+APPLE INC,320193,2026,Q2,2026-03-31,OPERATING_CASH_FLOW,Net cash provided by operating activities,FLOW,28702000000.0,USD,NetCashProvidedByUsedInOperatingActivities,us-gaap/2025,0000320193-26-000013|0000320193-26-000006,ytd_difference
+APPLE INC,320193,2026,Q2,2026-03-31,OPERATING_INCOME,Income from operations,FLOW,35885000000.0,USD,OperatingIncomeLoss,us-gaap/2025,0000320193-26-000013,reported_standalone
+APPLE INC,320193,2026,Q2,2026-03-31,R_AND_D,Research and development expense,FLOW,11419000000.0,USD,ResearchAndDevelopmentExpense,us-gaap/2025,0000320193-26-000013,reported_standalone
+APPLE INC,320193,2026,Q2,2026-03-31,REVENUE,Revenue reported on the income statement,FLOW,111184000000.0,USD,RevenueFromContractWithCustomerExcludingAssessedTax,us-gaap/2025,0000320193-26-000013,reported_standalone
+APPLE INC,320193,2026,Q2,2026-03-31,TOTAL_ASSETS,Total assets at period end,INSTANT,371082000000.0,USD,Assets,us-gaap/2025,0000320193-26-000013,reported_instant
+APPLE INC,320193,2026,Q2,2026-03-31,TOTAL_LIABILITIES,Total liabilities at period end,INSTANT,264591000000.0,USD,Liabilities,us-gaap/2025,0000320193-26-000013,reported_instant
+QUALCOMM INC/DE,804328,2026,Q2,2026-03-31,CAPEX,"Cash paid for property, plant, equipment, or productive assets",FLOW,533000000.0,USD,PaymentsToAcquireProductiveAssets,us-gaap/2025,0000804328-26-000061|0000804328-26-000017,ytd_difference
+QUALCOMM INC/DE,804328,2026,Q2,2026-03-31,CASH,Cash and cash equivalents at period end,INSTANT,5435000000.0,USD,CashAndCashEquivalentsAtCarryingValue,us-gaap/2025,0000804328-26-000061,reported_instant
+QUALCOMM INC/DE,804328,2026,Q2,2026-03-31,NET_INCOME,Consolidated net income or loss,FLOW,7370000000.0,USD,NetIncomeLoss,us-gaap/2025,0000804328-26-000061,reported_standalone
+QUALCOMM INC/DE,804328,2026,Q2,2026-03-31,OPERATING_CASH_FLOW,Net cash provided by operating activities,FLOW,2449000000.0,USD,NetCashProvidedByUsedInOperatingActivities,us-gaap/2025,0000804328-26-000061|0000804328-26-000017,ytd_difference
+QUALCOMM INC/DE,804328,2026,Q2,2026-03-31,OPERATING_INCOME,Income from operations,FLOW,2309000000.0,USD,OperatingIncomeLoss,us-gaap/2025,0000804328-26-000061,reported_standalone
+QUALCOMM INC/DE,804328,2026,Q2,2026-03-31,R_AND_D,Research and development expense,FLOW,2463000000.0,USD,ResearchAndDevelopmentExpense,us-gaap/2025,0000804328-26-000061,reported_standalone
+QUALCOMM INC/DE,804328,2026,Q2,2026-03-31,REVENUE,Revenue reported on the income statement,FLOW,10599000000.0,USD,Revenues,us-gaap/2025,0000804328-26-000061,reported_standalone
+QUALCOMM INC/DE,804328,2026,Q2,2026-03-31,TOTAL_ASSETS,Total assets at period end,INSTANT,57136000000.0,USD,Assets,us-gaap/2025,0000804328-26-000061,reported_instant
+QUALCOMM INC/DE,804328,2026,Q2,2026-03-31,TOTAL_LIABILITIES,Total liabilities at period end,INSTANT,29858000000.0,USD,Liabilities,us-gaap/2025,0000804328-26-000061,reported_instant
+MICROSOFT CORP,789019,2026,Q3,2026-03-31,CAPEX,"Cash paid for property, plant, equipment, or productive assets",FLOW,30876000000.0,USD,PaymentsToAcquirePropertyPlantAndEquipment,us-gaap/2025,0001193125-26-191507,reported_standalone
+MICROSOFT CORP,789019,2026,Q3,2026-03-31,CASH,Cash and cash equivalents at period end,INSTANT,32105000000.0,USD,CashAndCashEquivalentsAtCarryingValue,us-gaap/2025,0001193125-26-191507,reported_instant
+MICROSOFT CORP,789019,2026,Q3,2026-03-31,NET_INCOME,Consolidated net income or loss,FLOW,31778000000.0,USD,NetIncomeLoss,us-gaap/2025,0001193125-26-191507,reported_standalone
+MICROSOFT CORP,789019,2026,Q3,2026-03-31,OPERATING_CASH_FLOW,Net cash provided by operating activities,FLOW,46679000000.0,USD,NetCashProvidedByUsedInOperatingActivities,us-gaap/2025,0001193125-26-191507,reported_standalone
+MICROSOFT CORP,789019,2026,Q3,2026-03-31,OPERATING_INCOME,Income from operations,FLOW,38398000000.0,USD,OperatingIncomeLoss,us-gaap/2025,0001193125-26-191507,reported_standalone
+MICROSOFT CORP,789019,2026,Q3,2026-03-31,R_AND_D,Research and development expense,FLOW,8915000000.0,USD,ResearchAndDevelopmentExpense,us-gaap/2025,0001193125-26-191507,reported_standalone
+MICROSOFT CORP,789019,2026,Q3,2026-03-31,REVENUE,Revenue reported on the income statement,FLOW,82886000000.0,USD,RevenueFromContractWithCustomerExcludingAssessedTax,us-gaap/2025,0001193125-26-191507,reported_standalone
+MICROSOFT CORP,789019,2026,Q3,2026-03-31,TOTAL_ASSETS,Total assets at period end,INSTANT,694228000000.0,USD,Assets,us-gaap/2025,0001193125-26-191507,reported_instant
+MICROSOFT CORP,789019,2026,Q3,2026-03-31,TOTAL_LIABILITIES,Total liabilities at period end,INSTANT,279861000000.0,USD,Liabilities,us-gaap/2025,0001193125-26-191507,reported_instant
+"CISCO SYSTEMS, INC.",858877,2026,Q3,2026-04-30,CAPEX,"Cash paid for property, plant, equipment, or productive assets",FLOW,414000000.0,USD,PaymentsToAcquirePropertyPlantAndEquipment,us-gaap/2025,0000858877-26-000078|0000858877-26-000021,ytd_difference
+"CISCO SYSTEMS, INC.",858877,2026,Q3,2026-04-30,CASH,Cash and cash equivalents at period end,INSTANT,7083000000.0,USD,CashAndCashEquivalentsAtCarryingValue,us-gaap/2025,0000858877-26-000078,reported_instant
+"CISCO SYSTEMS, INC.",858877,2026,Q3,2026-04-30,NET_INCOME,Consolidated net income or loss,FLOW,3373000000.0,USD,NetIncomeLoss,us-gaap/2025,0000858877-26-000078,reported_standalone
+"CISCO SYSTEMS, INC.",858877,2026,Q3,2026-04-30,OPERATING_CASH_FLOW,Net cash provided by operating activities,FLOW,3757000000.0,USD,NetCashProvidedByUsedInOperatingActivities,us-gaap/2025,0000858877-26-000078|0000858877-26-000021,ytd_difference
+"CISCO SYSTEMS, INC.",858877,2026,Q3,2026-04-30,OPERATING_INCOME,Income from operations,FLOW,3960000000.0,USD,OperatingIncomeLoss,us-gaap/2025,0000858877-26-000078,reported_standalone
+"CISCO SYSTEMS, INC.",858877,2026,Q3,2026-04-30,R_AND_D,Research and development expense,FLOW,2377000000.0,USD,ResearchAndDevelopmentExpense,us-gaap/2025,0000858877-26-000078,reported_standalone
+"CISCO SYSTEMS, INC.",858877,2026,Q3,2026-04-30,REVENUE,Revenue reported on the income statement,FLOW,15841000000.0,USD,RevenueFromContractWithCustomerExcludingAssessedTax,us-gaap/2025,0000858877-26-000078,reported_standalone
+"CISCO SYSTEMS, INC.",858877,2026,Q3,2026-04-30,TOTAL_ASSETS,Total assets at period end,INSTANT,125546000000.0,USD,Assets,us-gaap/2025,0000858877-26-000078,reported_instant
+"CISCO SYSTEMS, INC.",858877,2026,Q3,2026-04-30,TOTAL_LIABILITIES,Total liabilities at period end,INSTANT,76685000000.0,USD,Liabilities,us-gaap/2025,0000858877-26-000078,reported_instant
+NVIDIA CORP,1045810,2027,Q1,2026-04-30,CAPEX,"Cash paid for property, plant, equipment, or productive assets",FLOW,1757000000.0,USD,PaymentsToAcquireProductiveAssets,us-gaap/2025,0001045810-26-000052,reported_standalone
+NVIDIA CORP,1045810,2027,Q1,2026-04-30,CASH,Cash and cash equivalents at period end,INSTANT,13237000000.0,USD,CashAndCashEquivalentsAtCarryingValue,us-gaap/2025,0001045810-26-000052,reported_instant
+NVIDIA CORP,1045810,2027,Q1,2026-04-30,NET_INCOME,Consolidated net income or loss,FLOW,58321000000.0,USD,NetIncomeLoss,us-gaap/2025,0001045810-26-000052,reported_standalone
+NVIDIA CORP,1045810,2027,Q1,2026-04-30,OPERATING_CASH_FLOW,Net cash provided by operating activities,FLOW,50344000000.0,USD,NetCashProvidedByUsedInOperatingActivities,us-gaap/2025,0001045810-26-000052,reported_standalone
+NVIDIA CORP,1045810,2027,Q1,2026-04-30,OPERATING_INCOME,Income from operations,FLOW,53536000000.0,USD,OperatingIncomeLoss,us-gaap/2025,0001045810-26-000052,reported_standalone
+NVIDIA CORP,1045810,2027,Q1,2026-04-30,R_AND_D,Research and development expense,FLOW,6321000000.0,USD,ResearchAndDevelopmentExpense,us-gaap/2025,0001045810-26-000052,reported_standalone
+NVIDIA CORP,1045810,2027,Q1,2026-04-30,REVENUE,Revenue reported on the income statement,FLOW,81615000000.0,USD,Revenues,us-gaap/2025,0001045810-26-000052,reported_standalone
+NVIDIA CORP,1045810,2027,Q1,2026-04-30,TOTAL_ASSETS,Total assets at period end,INSTANT,259474000000.0,USD,Assets,us-gaap/2025,0001045810-26-000052,reported_instant
+NVIDIA CORP,1045810,2027,Q1,2026-04-30,TOTAL_LIABILITIES,Total liabilities at period end,INSTANT,64000000000.0,USD,Liabilities,us-gaap/2025,0001045810-26-000052,reported_instant
+ORACLE CORP,1341439,2026,Q4,2026-05-31,CASH,Cash and cash equivalents at period end,INSTANT,31289000000.0,USD,CashAndCashEquivalentsAtCarryingValue,us-gaap/2025,0001193125-26-277521,reported_instant
+ORACLE CORP,1341439,2026,Q4,2026-05-31,TOTAL_ASSETS,Total assets at period end,INSTANT,261759000000.0,USD,Assets,us-gaap/2025,0001193125-26-277521,reported_instant

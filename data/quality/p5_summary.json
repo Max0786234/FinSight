@@ -1,0 +1,11 @@
+{
+  "generated_at": "2026-12-18T11:39:12.059740+00:00",
+  "overall_status": "PASS",
+  "counts": {
+    "PASS": 38,
+    "EXPECTED SPARSITY": 11,
+    "WARNING": 0,
+    "FAILURE": 0
+  },
+  "finding_count": 49
+}

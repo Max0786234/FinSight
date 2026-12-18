@@ -4,8 +4,12 @@
 !.env.example
 *.env
 
-# Raw SEC datasets and generated project data.
-/data/
+# Raw SEC datasets. Generated outputs are committed (the hosted dashboard reads them);
+# run manifests and profiling outputs stay local.
+/data/*
+!/data/processed/
+!/data/analytics/
+!/data/quality/
 /20??q[1-4]/
 
 # Python caches and local environments.
@@ -34,3 +38,11 @@ env/
 .DS_Store
 Thumbs.db
 desktop.ini
+# Packaging build outputs.
+*.egg-info/
+build/
+dist/
+
+# Tool caches.
+.ruff_cache/
+/sec-data/
